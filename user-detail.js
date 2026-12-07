@@ -122,6 +122,14 @@ export function renderUserDetail(view) {
   const links = view.bioLinks?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('リンク'))}</h4><ul class="user-detail-links">${view.bioLinks.map(url => `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(bioLinkLabel(url))}</a></li>`).join('')}</ul></div>`
     : '';
+  const groupChipInner = view.groupChip
+    ? `${view.groupChip.iconUrl ? `<img data-image-src="${escapeHtml(view.groupChip.iconUrl)}" alt="" decoding="async">` : ''}<span>${escapeHtml(view.groupChip.name)}</span>`
+    : '';
+  const groupChip = view.groupChip
+    ? view.groupChip.groupUrl
+      ? `<a class="user-detail-group-chip" href="${escapeHtml(view.groupChip.groupUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t('公式グループページを開く'))}">${groupChipInner}</a>`
+      : `<span class="user-detail-group-chip">${groupChipInner}</span>`
+    : '';
   const badges = view.badges?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('バッジ'))}</h4><div class="user-detail-badges">${view.badges.map(badge => badge.imageUrl
         ? `<img class="user-detail-badge" data-image-src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" title="${escapeHtml(badge.name)}" decoding="async">`
@@ -135,7 +143,7 @@ export function renderUserDetail(view) {
       <div class="user-detail-identity">
         ${profileLink(view.avatarHtml, 'user-detail-icon-link')}
         <div class="user-detail-identity-text">
-          <div class="user-detail-name-row"><h3 class="user-detail-name">${escapeHtml(view.displayName)}</h3>${view.groupChip ? `<span class="user-detail-group-chip">${view.groupChip.iconUrl ? `<img data-image-src="${escapeHtml(view.groupChip.iconUrl)}" alt="" decoding="async">` : ''}<span>${escapeHtml(view.groupChip.name)}</span></span>` : ''}</div>
+          <div class="user-detail-name-row"><h3 class="user-detail-name">${escapeHtml(view.displayName)}</h3>${groupChip}</div>
           <div class="user-detail-status"><span class="online-dot ${escapeHtml(view.statusClass)}" aria-hidden="true">●</span><span>${escapeHtml(view.statusLabel)}</span>${view.pronouns ? `<span class="user-detail-pronouns">${escapeHtml(view.pronouns)}</span>` : ''}</div>
           <div class="user-detail-rank">${escapeHtml(view.rankLabel)}</div>
         </div>

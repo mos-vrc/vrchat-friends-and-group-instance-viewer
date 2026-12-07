@@ -46,6 +46,15 @@
   border: 1px solid var(--line, rgba(255,255,255,.09)); border-radius: 999px;
   padding: 2px 9px 2px 3px;
 }
+a.user-detail-group-chip { color: inherit; text-decoration: none; cursor: pointer; }
+a.user-detail-group-chip:focus-visible {
+  outline: var(--control-focus-outline, 2px solid var(--accent));
+  outline-offset: 2px;
+}
+body[data-theme] a.user-detail-group-chip:focus-visible {
+  outline: var(--control-focus-outline, 2px solid var(--focus-ring, var(--accent)));
+  outline-offset: 2px;
+}
 .user-detail-group-chip img { width: 16px; height: 16px; border-radius: 999px; object-fit: cover; }
 .user-detail-group-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-detail-status { display: flex; align-items: center; gap: 6px; font-size: 12.5px; min-width: 0; }

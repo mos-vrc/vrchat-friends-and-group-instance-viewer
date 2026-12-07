@@ -289,6 +289,7 @@ const english = Object.freeze({
   "ワールド情報を取得中…": "Loading world information…",
   "その他": "Others",
   "公式プロフィールを開く": "Open official profile",
+  "公式グループページを開く": "Open official group page",
   "ワールドページを開く": "Open world page",
   "公式Launchページを開く": "Open official launch page",
   "Favoriteグループ名": "Favorite group name",

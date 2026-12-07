@@ -1469,7 +1469,7 @@ function renderUserDetailPopup(force=false){
   }
   const group=profile?.representedGroup;
   const groupChip=group&&typeof group==='object'&&(group.name||group.displayName)
-    ?{name:group.name||group.displayName,iconUrl:group.iconUrl?displayImageUrl(group.iconUrl):''}:null;
+    ?{name:group.name||group.displayName,iconUrl:group.iconUrl?displayImageUrl(group.iconUrl):'',groupUrl:/^grp_[0-9a-f-]+$/i.test(group.id||'')?`https://vrchat.com/home/group/${encodeURIComponent(group.id)}`:''}:null;
   const badges=(Array.isArray(profile?.badges)?profile.badges:[])
     .map(badge=>({name:badge?.name||badge?.badgeName||badge?.description||'',imageUrl:badge?.imageUrl||badge?.iconUrl||badge?.badgeImageUrl||''}))
     .filter(badge=>badge.name||badge.imageUrl)
