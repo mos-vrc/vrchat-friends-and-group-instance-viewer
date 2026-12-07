@@ -4,7 +4,7 @@ import {avatarPlatforms, avatarIsUnavailable} from "./avatar-catalog.js";
 import {t, lt} from "./i18n.js";
 import {formatActivityDateTime, uiText} from "./ui-format.js";
 import {CONFIG, PERMISSIONS, TABS} from "./config.js";
-import {classifyPermission, effectiveInstanceUserCount, escapeHtml, friendIsOnline, friendStateText, instanceOwnerId, nonFriendOwnerForEntry, onlineStatusInfo, permissionBadgeClass, permissionLabel, participantsForEntry, resolveFriendLocation, regionLabel, sortParticipants, uniqueUsers} from "./domain.js";
+import {classifyPermission, effectiveInstanceUserCount, escapeHtml, friendIsOnline, friendStateText, instanceOwnerId, isOnWebsite, nonFriendOwnerForEntry, onlineStatusInfo, permissionBadgeClass, permissionLabel, participantsForEntry, resolveFriendLocation, regionLabel, sortParticipants, uniqueUsers} from "./domain.js";
 
 // Markup and display grouping. Reads current state; API writes stay in app.js.
 export function createViews({
@@ -36,11 +36,10 @@ export function createViews({
   let renderedInstanceIndex = null;
 
   function renderFriendSidebarLocationThumbnail(friend) {
-    const status = onlineStatusInfo(friend);
     const location = resolveFriendLocation(friend);
     const entry = reverseEntryForFriend(friend);
     const permission = entry?.permission || classifyPermission(location);
-    const isWebsite = status.className === 'online-website';
+    const isWebsite = isOnWebsite(friend);
     const isPrivate = permission === PERMISSIONS.PRIVATE || location === 'private';
     const permissionClass = permissionBadgeClass(permission);
 
@@ -62,11 +61,9 @@ export function createViews({
     const thumbContent = thumb
       ? `<img class="friend-sidebar-location-thumb-image" data-image-src="${escapeHtml(thumb)}" loading="lazy" decoding="async" alt="">`
       : `<div class="friend-sidebar-location-thumb-placeholder friend-location-thumb-placeholder">${renderFriendLocationPlaceholderIcon({ isPrivate, isWebsite })}</div>`;
-    const statusText = isWebsite
-      ? 'OtherPlatform'
-      : isPrivate
-        ? 'Private'
-        : permissionLabel(permission);
+    const statusText = isPrivate
+      ? 'Private'
+      : permissionLabel(permission);
 
     return `
     <div class="friend-sidebar-location-thumb" title="${escapeHtml(locationTitle)}">
@@ -85,7 +82,7 @@ export function createViews({
     const location = resolveFriendLocation(friend);
     const entry = reverseEntryForFriend(friend);
     const permission = entry?.permission || classifyPermission(location);
-    const isWebsite = status.className === 'online-website';
+    const isWebsite = isOnWebsite(friend);
     const isPrivate = permission === PERMISSIONS.PRIVATE || location === 'private';
     const avatarUrl = friendAvatarUrl(friend);
     const avatar = avatarUrl
@@ -169,9 +166,7 @@ export function createViews({
   }
 
   function friendLocationLabel(friend, entry = reverseEntryForFriend(friend)) {
-    const status = onlineStatusInfo(friend);
     if (!friendIsOnline(friend)) return 'Offline';
-    if (status.className === 'online-website') return 'OtherPlatform';
     const location = resolveFriendLocation(friend);
     const permission = entry?.permission || classifyPermission(location);
     if (permission === PERMISSIONS.PRIVATE || location === 'private') return 'Private';
@@ -184,15 +179,12 @@ export function createViews({
 
   function friendLocationSortKey(friend) {
     const entry = reverseEntryForFriend(friend);
-    const status = onlineStatusInfo(friend);
     const location = resolveFriendLocation(friend);
     const permission = entry?.permission || classifyPermission(location);
 
-    // Instances, Private, OtherPlatform, then Offline.
-    if (!friendIsOnline(friend)) return '3\u0000Offline';
-    if (status.className === 'online-website') {
-      return '2\u0000OtherPlatform';
-    }
+    // Instances, Private, then Offline. Website-active friends have no
+    // location, so they sort with the Offline group.
+    if (!friendIsOnline(friend) || isOnWebsite(friend)) return '3\u0000Offline';
     if (permission === PERMISSIONS.PRIVATE || location === 'private') {
       return '1\u0000Private';
     }
@@ -214,7 +206,7 @@ export function createViews({
     const showOtherPlatform = elements.showOnWebsite?.checked !== false;
     const onlineFriends = state.friends.filter((friend) => {
       if (!friendIsOnline(friend) && !elements.showOffline?.checked) return false;
-      if (!showOtherPlatform && onlineStatusInfo(friend).className === 'online-website') return false;
+      if (!showOtherPlatform && isOnWebsite(friend)) return false;
       return true;
     });
     const groupsByName = new Map(state.favoriteGroups.map((group) => [group.name, group]));
@@ -261,11 +253,10 @@ export function createViews({
   function renderFriendLocationItem(friend) {
     if (!friend) return '';
     const name = friend.displayName || friend.username || friend.id;
-    const status = onlineStatusInfo(friend);
     const location = resolveFriendLocation(friend);
     const entry = reverseEntryForFriend(friend);
     const permission = entry?.permission || classifyPermission(location);
-    const isWebsite = status.className === 'online-website';
+    const isWebsite = isOnWebsite(friend);
     const isPrivate = permission === PERMISSIONS.PRIVATE || location === 'private';
     const isOffline = !friendIsOnline(friend);
     const lastActivityText = isOffline ? formatActivityDateTime(friend.last_activity) : '';
@@ -310,8 +301,6 @@ export function createViews({
       : `<div class="friend-location-thumb friend-location-thumb-placeholder">${renderFriendLocationPlaceholderIcon({ isPrivate, isWebsite })}</div>`;
     const simpleStatusText = isOffline
       ? 'Offline'
-      : isWebsite
-      ? 'OtherPlatform'
       : isPrivate
         ? 'Private'
         : permissionLabel(permission);
@@ -328,8 +317,6 @@ export function createViews({
 
     const locationMeta = isOffline
       ? `<span class="friend-state friend-location-permission ${permissionClass}">Offline</span>`
-      : isWebsite
-      ? `<span class="friend-state friend-location-permission ${permissionClass}">OtherPlatform</span>`
       : isPrivate
         ? `<span class="friend-state friend-location-permission ${permissionClass}">Private</span>`
         : `<span class="friend-state friend-location-permission ${permissionClass}">${escapeHtml(permissionLabel(permission))}</span>${region ? `<span class="friend-location-region">${escapeHtml(region)}</span>` : ''}${countText ? lt`<span class="friend-location-count" title="フレンド数 / 参加人数 / 最大人数">${escapeHtml(countText)}</span>` : ''}`;
