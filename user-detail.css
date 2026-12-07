@@ -14,6 +14,17 @@
   overflow: hidden;
   box-shadow: 0 14px 38px rgba(0, 0, 0, .5);
 }
+/* Dark Blue is the one theme whose --panel stays the translucent
+   Aurora Glass value (rgba(17, 27, 46, .78)); every other theme
+   overrides --panel with an opaque color. Floating panels in the
+   Aurora treatment compensate with their own near-opaque layered
+   backgrounds (see .settings-panel in styles/base.css), but this
+   card has no backdrop blur, so over a busy friend list it read as
+   semi-transparent. Use the opaque form of the same Aurora panel
+   color in that theme only; all other themes keep var(--panel). */
+body[data-theme="dark-blue"] .user-detail {
+  background: #111b2e;
+}
 .user-detail-media { position: relative; z-index: 1; min-height: 84px; background: linear-gradient(135deg, rgba(96,138,205,.35), rgba(14,116,144,.35)); }
 .user-detail-banner-link { display: block; color: inherit; text-decoration: none; }
 .user-detail-banner { width: 100%; height: 128px; object-fit: cover; display: block; }
