@@ -130,7 +130,6 @@ export function renderUserDetail(view) {
   return `<section class="user-detail" aria-label="${escapeHtml(t('ユーザー詳細'))}">
     <div class="user-detail-media">
       ${profileLink(banner, 'user-detail-banner-link')}
-      <button type="button" class="user-detail-close" data-user-detail-close aria-label="${escapeHtml(t('閉じる'))}">×</button>
     </div>
     <div class="user-detail-body">
       <div class="user-detail-identity">
@@ -153,5 +152,6 @@ export function renderUserDetail(view) {
       ${view.profileFailed ? `<p class="user-detail-error">${escapeHtml(t('詳細を取得できませんでした。'))}</p>` : ''}
     </div>
     ${view.effectUrl ? `<img class="user-detail-effect" data-image-src="${escapeHtml(view.effectUrl)}" data-image-max-bytes="${CONFIG.PROFILE_EFFECT_IMAGE_MAX_BYTES}" alt="" aria-hidden="true" decoding="async">` : ''}
+    <button type="button" class="user-detail-close" data-user-detail-close aria-label="${escapeHtml(t('閉じる'))}">×</button>
   </section>`;
 }
