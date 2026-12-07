@@ -486,6 +486,8 @@ body[data-instance-size="large"] {
   color: inherit;
   text-decoration: none;
 }
+/* <button> since the user-detail hover; see base.css for the reset. */
+button.friend-location-profile-link { background: none; border: none; padding: 0; margin: 0; font: inherit; cursor: pointer; }
 .friend-location-avatar {
   display: block;
   object-fit: cover;

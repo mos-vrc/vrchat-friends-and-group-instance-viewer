@@ -1,0 +1,119 @@
+/* User-detail hover: a fixed profile card at the top-right, following
+   the calendar popup's mechanics and panel styling. */
+.user-detail-popup {
+  position: fixed; z-index: 60; width: 320px; max-width: calc(100vw - 16px);
+  top: 84px; right: 12px;
+  max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.user-detail-popup.hidden { display: none; }
+.user-detail {
+  position: relative;
+  background: var(--panel, #171c22);
+  border: 1px solid var(--line, rgba(255,255,255,.09)); border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, .5);
+}
+.user-detail-media { position: relative; z-index: 1; min-height: 84px; background: linear-gradient(135deg, rgba(96,138,205,.35), rgba(14,116,144,.35)); }
+.user-detail-banner-link { display: block; color: inherit; text-decoration: none; }
+.user-detail-banner { width: 100%; height: 128px; object-fit: cover; display: block; }
+.user-detail-banner-empty { height: 84px; }
+/* Same chip as the calendar event detail's close button. */
+.user-detail-close {
+  position: absolute; top: 8px; right: 8px; z-index: 3; width: 26px; height: 26px;
+  border-radius: 6px; border: 1px solid rgba(255,255,255,.15);
+  background: rgba(20,24,30,.72); color: #fff; cursor: pointer; font-size: 14px; line-height: 1;
+}
+.user-detail-body {
+  position: relative; z-index: 1; padding: 12px 16px 16px;
+  display: flex; flex-direction: column; gap: 9px;
+}
+.user-detail-identity { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.user-detail-icon-link { display: block; flex: none; color: inherit; text-decoration: none; border-radius: 50%; }
+.user-detail-avatar {
+  width: 64px; height: 64px; border-radius: 50%; object-fit: cover; display: block;
+  background: #1b1c1f;
+}
+.user-detail-icon-link .avatar-frame-wrap { width: 64px; height: 64px; }
+.user-detail-avatar-empty { opacity: .65; }
+.user-detail-identity-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-top: 2px; }
+.user-detail-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.user-detail-name { font-size: 17px; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+.user-detail-group-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  font-size: 11.5px; font-weight: 600;
+  background: var(--panel-soft, rgba(255,255,255,.06));
+  border: 1px solid var(--line, rgba(255,255,255,.09)); border-radius: 999px;
+  padding: 2px 9px 2px 3px;
+}
+.user-detail-group-chip img { width: 16px; height: 16px; border-radius: 999px; object-fit: cover; }
+.user-detail-group-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-detail-status { display: flex; align-items: center; gap: 6px; font-size: 12.5px; min-width: 0; }
+.user-detail-pronouns { color: var(--muted, #8999ae); }
+.user-detail-rank { font-size: 12px; color: var(--muted, #8999ae); }
+.user-detail-status-text { font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.user-detail-location { font-size: 12.5px; color: var(--muted, #8999ae); overflow-wrap: anywhere; }
+.user-detail-mutuals { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted, #8999ae); }
+.user-detail-block h4 { font-size: 11px; font-weight: 600; color: var(--muted, #8999ae); margin: 0 0 3px; }
+.user-detail-block p { font-size: 13px; margin: 0; }
+.user-detail-bio { white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-detail-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.user-detail-links a { color: var(--accent, #58a6ff); font-size: 13px; text-decoration: none; overflow-wrap: anywhere; }
+.user-detail-links a:hover { text-decoration: underline; }
+.user-detail-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.user-detail-badge { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
+.user-detail-badge-name {
+  font-size: 11px; padding: 3px 8px; border-radius: 999px;
+  background: var(--panel-soft, rgba(255,255,255,.06));
+  border: 1px solid var(--line, rgba(255,255,255,.09));
+}
+.user-detail-error { font-size: 12px; color: #e88; margin: 0; }
+
+/* Friend note (the same note as the official profile's ADD NOTE). */
+.user-detail-note { border-top: 1px solid var(--line, rgba(255,255,255,.09)); padding-top: 9px; }
+.user-detail-note-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; font-weight: 600; color: var(--muted, #8999ae);
+}
+.user-detail-note-edit, .user-detail-note-cancel, .user-detail-note-save {
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  border-radius: 6px; padding: 3px 10px;
+  border: 1px solid var(--line-strong, rgba(255,255,255,.2));
+  background: var(--panel-soft, rgba(255,255,255,.05)); color: inherit;
+}
+.user-detail-note-edit { font-size: 11px; padding: 2px 8px; }
+.user-detail-note-save {
+  background: color-mix(in srgb, var(--accent, #58a6ff) 32%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #58a6ff) 55%, transparent);
+}
+.user-detail-note-edit:disabled, .user-detail-note-cancel:disabled, .user-detail-note-save:disabled { opacity: .55; cursor: default; }
+.user-detail-note-text { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; }
+.user-detail-note-input {
+  font: inherit; font-size: 13px; color: inherit; box-sizing: border-box; width: 100%;
+  background: var(--panel-soft, rgba(255,255,255,.05));
+  border: 1px solid var(--line, rgba(255,255,255,.09)); border-radius: 6px;
+  padding: 5px 7px; margin-top: 6px; resize: none;
+}
+/* Textareas sit outside the shared :focus-visible selector (see the
+   calendar personal form note); spell the same outline out here. */
+.user-detail-note-input:focus-visible {
+  outline: var(--control-focus-outline, 2px solid var(--accent));
+  outline-offset: 2px;
+}
+body[data-theme] .user-detail-note-input:focus-visible {
+  outline: var(--control-focus-outline, 2px solid var(--focus-ring, var(--accent)));
+  outline-offset: 2px;
+}
+.user-detail-note-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.user-detail-note-count { font-size: 11px; color: var(--muted, #8999ae); }
+.user-detail-note-error { font-size: 11px; color: #e88; flex: 1; min-width: 0; }
+.user-detail-note-cancel { margin-left: auto; }
+.user-detail-note-actions .user-detail-note-error ~ .user-detail-note-cancel { margin-left: 0; }
+
+/* Profile effect overlay: covers the whole card, never intercepts
+   clicks, and sits below the close button. */
+.user-detail-effect {
+  position: absolute; inset: 0; z-index: 2;
+  width: 100%; height: 100%; object-fit: cover;
+  pointer-events: none;
+}

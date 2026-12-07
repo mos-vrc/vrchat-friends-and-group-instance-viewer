@@ -855,6 +855,10 @@ body.sidebar-collapsed .sidebar-toggle {
 
 .friend-count-summary { gap: 7px; }
 .participant-profile-link, .private-profile-link { display: block; color: inherit; text-decoration: none; }
+/* The profile links are <button> elements since the user-detail hover:
+   strip the native button chrome so they render exactly like the links
+   they replaced. */
+button.participant-profile-link, button.private-profile-link { background: none; border: none; padding: 0; margin: 0; font: inherit; cursor: pointer; }
 .participant-profile-link { width: var(--instance-avatar-size); height: var(--instance-avatar-size); }
 .private-profile-link { width: 100%; height: 100%; }
 .participant-profile-link:focus-visible, .private-profile-link:focus-visible { outline:var(--control-focus-outline, 2px solid #50c9eb); outline-offset: 2px; border-radius: 3px; }

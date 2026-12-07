@@ -289,6 +289,57 @@ export class VrchatApiClient {
     return this.fetchJson(`/users/${encodeURIComponent(userId)}`);
   }
 
+  // Public profile payload for the user-detail hover: bio, bioLinks,
+  // badges, languages, representedGroup, trustTags, profileEffect.
+  fetchUserProfile(userId) {
+    return this.fetchJson(`/profile/${encodeURIComponent(userId)}`);
+  }
+
+  // Private profile payload: note, status and activity. Friends get the
+  // full shape; non-friends may be rejected or restricted by the API.
+  fetchUserProfilePrivate(userId) {
+    return this.fetchJson(`/profile/${encodeURIComponent(userId)}/private`);
+  }
+
+  // Mutual lists answer bare arrays with no total field, so count every
+  // row by paging until a short page arrives (100 pages is a safety cap,
+  // far beyond any real mutual list).
+  async fetchMutualCount(userId, kind) {
+    let offset = 0, total = 0;
+    for (let page = 0; page < 100; page += 1) {
+      if (this.controller.signal.aborted) throw abortError();
+      const rows = await this.fetchJson(`/users/${encodeURIComponent(userId)}/mutuals/${kind}?n=${CONFIG.API_PAGE_SIZE}&offset=${offset}`);
+      if (!Array.isArray(rows)) throw new ApiError(200, t('一覧APIの応答形式が不正です。'));
+      total += rows.length;
+      if (rows.length < CONFIG.API_PAGE_SIZE) return total;
+      offset += rows.length;
+    }
+    return total;
+  }
+
+  async fetchMutualCounts(userId) {
+    const [friends, groups] = await Promise.all([
+      this.fetchMutualCount(userId, 'friends'),
+      this.fetchMutualCount(userId, 'groups'),
+    ]);
+    return { friends, groups };
+  }
+
+  // Friend note save. The body is exactly one field; the shared write
+  // allowlist (request-policy.js) enforces the same shape again before
+  // anything is sent. Validation mirrors the allowlist so a programming
+  // error fails locally instead of becoming a rejected request.
+  updateUserNote(userId, note) {
+    if (typeof userId !== 'string' || !/^usr_[A-Za-z0-9_-]+$/.test(userId)) throw new Error('Invalid user ID.');
+    if (typeof note !== 'string' || note.length > CONFIG.USER_NOTE_MAX_LENGTH
+      || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(note)) throw new Error('Invalid note.');
+    return this.fetchJson(`/users/${encodeURIComponent(userId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note }),
+    });
+  }
+
   // Calendar list endpoints answer an offset-paginated object
   // ({results, hasNext, totalCount}), not a bare array, so they cannot use
   // fetchListPages. kind is '', 'following' or 'featured'; dateIso selects

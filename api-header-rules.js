@@ -26,5 +26,9 @@ export function buildApiHeaderRules(extensionId, userAgent) {
     id:1010,priority:100,
     action:{type:'modifyHeaders',requestHeaders:[{header:'origin',operation:'set',value:'https://vrchat.com'}]},
     condition:{...own,regexFilter:'^https://vrchat\\.com/api/1/calendar/grp_[^/]+/cal_[^/]+/follow$',requestDomains:['vrchat.com'],requestMethods:['post']},
-  }];
+  },
+  // Friend note save (PUT /users/{id}): same Origin treatment as the
+  // other writes, per the codebase convention that every write pairs
+  // with an Origin rewrite.
+  origin(1011,'|https://vrchat.com/api/1/users/',['put'])];
 }

@@ -7,6 +7,10 @@ export const CONFIG = Object.freeze({
   OFFLINE_ACTIVITY_CACHE_TTL_MS: 10 * 60 * 1000,
   OFFLINE_PAGE_CACHE_TTL_MS: 30 * 1000,
   FAVORITE_GROUP_NAME_MAX_LENGTH: 20,
+  // VRChat does not publish a note length limit and the official UI shows
+  // no maxlength, so the note write is capped locally at 1024 characters
+  // (same value in request-policy.js via this constant).
+  USER_NOTE_MAX_LENGTH: 1024,
   OFFLINE_PROFILE_FALLBACK_MAX: 20,
   OFFLINE_UNAVAILABLE_CACHE_TTL_MS: 10 * 60 * 1000,
   DEBUG_FRIEND_COUNT: 20,

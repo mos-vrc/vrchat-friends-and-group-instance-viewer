@@ -281,11 +281,12 @@ export function createViews({
       : '<img class="friend-location-avatar friend-location-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="" decoding="async">';
     const profileUrl = CONFIG.DEBUG_MODE ? '' : buildUserProfileUrl(friend.id);
     const framed=renderFramedAvatar(friend,avatar);
+    const locationLabel = friendLocationLabel(friend, entry);
     const avatarContent = profileUrl
-      ? lt`<a class="friend-location-profile-link" href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(name)} / ${escapeHtml(t('公式プロフィールを開く'))}">${framed}</a>`
+      ? lt`<button type="button" class="friend-location-profile-link" data-user-detail="${escapeHtml(friend.id)}" data-user-name="${escapeHtml(name)}" data-user-icon="${escapeHtml(avatarUrl)}" data-user-location="${escapeHtml(locationLabel)}" title="${escapeHtml(t('ユーザー詳細'))}" aria-label="${escapeHtml(name)}">${framed}</button>`
       : framed;
 
-    const worldName = friendLocationLabel(friend, entry);
+    const worldName = locationLabel;
     const groupName = entry?.groupName || entry?.instanceData?.group?.name || entry?.instanceData?.groupName || '';
     const launchUrl = entry && !isPrivate && !isWebsite ? buildInstanceLaunchUrl(entry) : '';
     const worldUrl = entry && !isPrivate && !isWebsite ? buildWorldUrl(entry) : '';
@@ -512,8 +513,9 @@ export function createViews({
         ? `<img class="participant-avatar avatar-fallback" data-image-src="${escapeHtml(src)}" loading="lazy" decoding="async" alt="${escapeHtml(name)}">`
         : '<img class="participant-avatar participant-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="" decoding="async">';
       const framed=renderFramedAvatar(user,avatar);
+      const entryWorldName = entry.world?.name || entry.instanceData?.world?.name || '';
       const avatarLink = profileUrl
-        ? lt`<a class="participant-profile-link" href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer" title="公式プロフィールを開く">${framed}</a>`
+        ? lt`<button type="button" class="participant-profile-link" data-user-detail="${escapeHtml(user.id)}" data-user-name="${escapeHtml(name)}" data-user-icon="${escapeHtml(src)}" data-user-location="${escapeHtml(entryWorldName)}" title="${escapeHtml(t('ユーザー詳細'))}" aria-label="${escapeHtml(name)}">${framed}</button>`
         : framed;
       const isOwner = Boolean(instanceOwnerId(entry) === user.id);
       const isFriend = friendMap().has(user.id);
@@ -564,7 +566,7 @@ export function createViews({
               : `<img class="private-avatar private-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="${escapeHtml(name)}" decoding="async">`;
             const framed=renderFramedAvatar(friend,privateAvatar);
             const privateAvatarLink = profileUrl
-              ? lt`<a class="private-profile-link" href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer" title="公式プロフィールを開く">${framed}</a>`
+              ? lt`<button type="button" class="private-profile-link" data-user-detail="${escapeHtml(friend.id)}" data-user-name="${escapeHtml(name)}" data-user-icon="${escapeHtml(src)}" data-user-location="" title="${escapeHtml(t('ユーザー詳細'))}" aria-label="${escapeHtml(name)}">${framed}</button>`
               : framed;
             return `
             <div class="private-user" title="${escapeHtml(name)}">

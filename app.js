@@ -4,6 +4,8 @@ import { createSettings } from "./settings.js";
 import { NotificationImageSaver } from "./notification-image-saver.js";
 import { notificationPanelMaxHeight } from "./notification-layout.js";
 import { IconFrameCatalog, FrameAnimations, framedAvatar } from "./icon-frames.js";
+import { ProfileEffectCatalog } from "./profile-effects.js";
+import { renderUserDetail, trustRankLabel, profileLanguageNames, safeBioLink } from "./user-detail.js";
 import { NotificationLocal, canPinNotification, MEMO_MAX_LENGTH } from "./notification-local.js";
 import { elapsedUpdateLabel } from "./update-time.js";
 import { renderNotificationList } from "./notification-view.js";
@@ -74,6 +76,7 @@ const elements = {
   calendarTodayDot: document.getElementById('calendarTodayDot'),
   calendarStarMark: document.getElementById('calendarStarMark'),
   calendarPopup: document.getElementById('calendarPopup'),
+  userDetailPopup: document.getElementById('userDetailPopup'),
 
   notificationsButton: document.getElementById('notificationsButton'),
   notificationCount: document.getElementById('notificationCount'),
@@ -89,6 +92,10 @@ const elements = {
 const uiStorage = new JsonStorage();
 const notificationLocal=new NotificationLocal(uiStorage,{onChange:()=>renderNotificationPanel()});
 const iconFrames=new IconFrameCatalog();
+const profileEffects=new ProfileEffectCatalog();
+let userDetailState=null;
+let userDetailNoteComposing=false;
+const mutualCountsCache=new Map();
 let repository = new DataRepository(new VrchatApiClient(CONFIG.API_BASE,{onAccountChanged:handleAccountChanged}), uiStorage);
 let worldFavorites = null;
 let notifications=null, notificationBusy=false, notificationReply=null, notificationBulk=null;
@@ -1362,6 +1369,204 @@ function onCalendarViewClick(event) {
   }
 }
 
+// User-detail hover. Clicking a main-area avatar opens a profile card
+// at the top-right; data comes from /profile + /profile/private for the
+// opened user only, plus the mutual lists. Mutual counts are cached per
+// account for the page session (mutualCountsCache). The note editor
+// follows the notification memo's discipline: while editing, renders
+// are skipped and the draft lives in state, so a background render can
+// never clobber typing.
+async function ensureProfileEffects(){
+  if(!state.showIconFrames||!state.user||profileEffects.ready||profileEffects.failed||profileEffects.inflight)return;
+  const account=state.user.id,repo=repository;
+  try{await profileEffects.load(repo.api,account);if(state.showIconFrames&&state.user?.id===account&&repo===repository)renderUserDetailPopup();}
+  catch{if(state.user?.id===account)showActionToast(t('プロフィールエフェクトを取得できませんでした。'),{error:true});}
+}
+
+function userDetailEffectUrl(profile){
+  if(!state.showIconFrames||!profile?.profileEffect)return '';
+  const assets=profileEffects.assets(profile.profileEffect);
+  if(!assets)return '';
+  const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return (reduce?assets.base:(assets.main||assets.base))||'';
+}
+
+function openUserDetail(userId,seed={}){
+  if(typeof userId!=='string'||!/^usr_/.test(userId))return;
+  setNotificationPanelOpen(false);
+  setSettingsPanelOpen(false);
+  closeFavoriteMenu();
+  hideFriendInstancePreview({immediate:true});
+  userDetailState={userId,token:(userDetailState?.token||0)+1,seed,
+    profile:null,profileFailed:false,priv:null,privFailed:false,
+    mutuals:null,mutualsFailed:false,
+    noteEditing:false,noteSaving:false,noteUnknown:false,noteError:'',noteDraft:''};
+  renderUserDetailPopup(true);
+  void loadUserDetail();
+}
+
+function closeUserDetailPopup(){
+  if(!userDetailState)return;
+  userDetailState=null;
+  const panel=elements.userDetailPopup;
+  if(panel){panel.classList.add('hidden');patchMarkup(panel,'');}
+}
+
+async function loadUserDetail(){
+  const view=userDetailState;if(!view)return;
+  const repo=repository,account=state.user?.id||'',id=view.userId,token=view.token;
+  const current=()=>userDetailState===view&&view.token===token&&repository===repo&&(state.user?.id||'')===account;
+  const cached=mutualCountsCache.get(`${account}:${id}`);
+  if(cached)view.mutuals=cached;
+  const landed=(apply)=>{if(current()){apply();renderUserDetailPopup();}};
+  const tasks=[
+    repo.api.fetchUserProfile(id).then(
+      profile=>landed(()=>{view.profile=profile&&typeof profile==='object'?profile:null;if(!view.profile)view.profileFailed=true;}),
+      ()=>landed(()=>{view.profileFailed=true;})),
+    repo.api.fetchUserProfilePrivate(id).then(
+      priv=>landed(()=>{view.priv=priv&&typeof priv==='object'?priv:null;if(!view.priv)view.privFailed=true;}),
+      ()=>landed(()=>{view.privFailed=true;})),
+  ];
+  if(!cached)tasks.push(repo.api.fetchMutualCounts(id).then(
+    counts=>{mutualCountsCache.set(`${account}:${id}`,counts);landed(()=>{view.mutuals=counts;});},
+    ()=>landed(()=>{view.mutualsFailed=true;})));
+  if(state.showIconFrames)tasks.push(ensureProfileEffects());
+  await Promise.allSettled(tasks);
+}
+
+function renderUserDetailPopup(force=false){
+  const panel=elements.userDetailPopup;if(!panel)return;
+  const view=userDetailState;
+  if(!view){panel.classList.add('hidden');return;}
+  if(view.noteEditing&&!force)return;
+  const profile=view.profile,priv=view.priv;
+  const friend=state.friendIndex.get(view.userId)||cachedOfflineProfile(view.userId);
+  const displayName=profile?.displayName||friend?.displayName||view.seed.name||view.userId;
+  const iconUrl=profile?.iconUrl||friend?.iconUrl||friend?.userIcon||view.seed.icon||'';
+  const avatarImg=iconUrl
+    ?`<img class="user-detail-avatar avatar-fallback" data-image-src="${escapeHtml(displayImageUrl(iconUrl))}" alt="" decoding="async">`
+    :'<img class="user-detail-avatar user-detail-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="" decoding="async">';
+  const avatarHtml=renderFramedAvatar({id:view.userId,iconFrame:typeof profile?.iconFrame==='string'?profile.iconFrame:undefined},avatarImg);
+  const activity=priv?.activity&&typeof priv.activity==='object'?priv.activity:null;
+  const status=onlineStatusInfo({
+    status:typeof priv?.status==='string'?priv.status:(friend?.status||''),
+    state:friend?.state||'',
+    platform:typeof activity?.platform==='string'?activity.platform:(friend?.platform||''),
+    location:typeof activity?.location==='string'?activity.location:(friend?.location||''),
+  });
+  let locationText='',lastActiveText='';
+  const activityLocation=typeof activity?.location==='string'?activity.location:'';
+  if(activityLocation==='private')locationText='Private';
+  else if(activityLocation&&activityLocation!=='offline'){
+    const instance=repository.getCachedInstance(activityLocation);
+    const worldName=instance?.world?.name||instance?.instanceData?.world?.name
+      ||repository.getCachedWorld(instance?.worldId||activityLocation.split(':')[0])?.name||'';
+    locationText=worldName||view.seed.locationLabel||'';
+  }else{
+    locationText=view.seed.locationLabel||'';
+    const lastActivity=activity?.last_activity||friend?.last_activity||'';
+    if(lastActivity&&(activityLocation==='offline'||status.className==='online-offline'))lastActiveText=formatActivityDateTime(lastActivity);
+  }
+  const group=profile?.representedGroup;
+  const groupChip=group&&typeof group==='object'&&(group.name||group.displayName)
+    ?{name:group.name||group.displayName,iconUrl:group.iconUrl?displayImageUrl(group.iconUrl):''}:null;
+  const badges=(Array.isArray(profile?.badges)?profile.badges:[])
+    .map(badge=>({name:badge?.name||badge?.badgeName||badge?.description||'',imageUrl:badge?.imageUrl||badge?.iconUrl||badge?.badgeImageUrl||''}))
+    .filter(badge=>badge.name||badge.imageUrl)
+    .map(badge=>({name:badge.name,imageUrl:badge.imageUrl?displayImageUrl(badge.imageUrl):''}));
+  const isFriend=priv?priv.isFriend===true:false;
+  patchMarkup(panel,renderUserDetail({
+    profileUrl:buildUserProfileUrl(view.userId),
+    displayName,
+    pronouns:typeof profile?.pronouns==='string'?profile.pronouns:'',
+    rankLabel:trustRankLabel(profile?.trustTags||friend?.tags),
+    statusClass:status.className,
+    statusLabel:status.label,
+    statusDescription:typeof priv?.statusDescription==='string'&&priv.statusDescription?priv.statusDescription:(friend?.statusDescription||''),
+    bannerUrl:profile?.bannerUrl?displayImageUrl(profile.bannerUrl,'world'):'',
+    avatarHtml,
+    groupChip,
+    mutuals:view.mutuals,
+    mutualsFailed:view.mutualsFailed,
+    languages:profileLanguageNames(profile,friend?.tags),
+    bio:typeof profile?.bio==='string'?profile.bio:'',
+    bioLinks:(Array.isArray(profile?.bioLinks)?profile.bioLinks:[]).map(safeBioLink).filter(Boolean),
+    badges,
+    locationText,
+    lastActiveText,
+    profileFailed:view.profileFailed,
+    effectUrl:userDetailEffectUrl(profile),
+    note:isFriend?{
+      editing:view.noteEditing,saving:view.noteSaving,unknown:view.noteUnknown,error:view.noteError,
+      value:typeof priv.note==='string'?priv.note:'',draft:view.noteDraft,maxLength:CONFIG.USER_NOTE_MAX_LENGTH,
+    }:null,
+  }));
+  panel.classList.remove('hidden');
+  imageController?.sync();
+}
+
+async function saveUserNote(){
+  const view=userDetailState;
+  if(!view||!view.noteEditing||view.noteSaving||view.noteUnknown)return;
+  const note=view.noteDraft;
+  if(note.length>CONFIG.USER_NOTE_MAX_LENGTH||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(note)){
+    view.noteError='メモは1024文字以内で入力してください。';renderUserDetailPopup(true);return;
+  }
+  view.noteSaving=true;view.noteError='';renderUserDetailPopup(true);
+  const repo=repository,account=state.user?.id||'',id=view.userId;
+  const current=()=>userDetailState===view&&repository===repo&&(state.user?.id||'')===account;
+  try{
+    await repo.api.updateUserNote(id,note);
+    if(!current())return;
+    view.noteSaving=false;view.noteEditing=false;
+    if(view.priv)view.priv={...view.priv,note};
+    showActionToast(t('メモを保存しました。'));
+    renderUserDetailPopup(true);
+  }catch(error){
+    if(!current())return;
+    view.noteSaving=false;
+    diagnosticLog.record('user-note',error);
+    view.noteUnknown=Boolean(error?.outcomeUnknown);
+    view.noteError=view.noteUnknown
+      ?'メモの保存結果を確認できません。再送せず、開き直して状態を確認してください。'
+      :'メモを保存できませんでした。';
+    showActionToast(t(view.noteUnknown?'操作結果を確認できません。公式ページで確認してください。':'メモを保存できませんでした。'),{error:true,delay:6000});
+    renderUserDetailPopup(true);
+  }
+}
+
+function onUserDetailTriggerClick(event){
+  const trigger=event.target.closest('[data-user-detail]');
+  if(!trigger)return;
+  event.preventDefault();
+  openUserDetail(trigger.dataset.userDetail,{
+    name:trigger.dataset.userName||'',
+    icon:trigger.dataset.userIcon||'',
+    locationLabel:trigger.dataset.userLocation||'',
+  });
+}
+
+function onUserDetailPopupClick(event){
+  const view=userDetailState;if(!view)return;
+  if(event.target.closest('[data-user-detail-close]')){closeUserDetailPopup();return;}
+  if(event.target.closest('[data-user-note-edit]')){
+    if(view.noteSaving)return;
+    view.noteDraft=typeof view.priv?.note==='string'?view.priv.note:'';
+    view.noteEditing=true;view.noteUnknown=false;view.noteError='';
+    renderUserDetailPopup(true);
+    const input=elements.userDetailPopup.querySelector('[data-user-note-input]');
+    input?.focus({preventScroll:true});input?.setSelectionRange(input.value.length,input.value.length);
+    return;
+  }
+  if(event.target.closest('[data-user-note-cancel]')){
+    if(view.noteSaving)return;
+    view.noteEditing=false;view.noteError='';
+    renderUserDetailPopup(true);
+    return;
+  }
+  if(event.target.closest('[data-user-note-save]')){void saveUserNote();}
+}
+
 async function loadWorldView({force=false}={}) {
   if(!state.user || state.loading || state.favoriteMutationPending || worldView.loading)return;
   const view=worldView, store=worldFavorites, catalog=worldCatalog, api=repository.api;
@@ -1590,7 +1795,7 @@ function renderNotificationPanel(){
 function setNotificationPanelOpen(open,{restoreFocus=false}={}){
   const panel=elements.notificationPanel;if(!panel)return;
   panel.classList.toggle('hidden',!open);elements.notificationsButton.setAttribute('aria-expanded',String(open));elements.notificationsButton.classList.toggle('active',open);
-  if(open){notificationRenderLimit=100;setSettingsPanelOpen(false);closeFavoriteMenu();hideFriendInstancePreview({immediate:true});renderNotificationPanel();void loadNotifications(true);panel.querySelector('[data-notification-refresh]')?.focus();}
+  if(open){notificationRenderLimit=100;setSettingsPanelOpen(false);closeFavoriteMenu();closeUserDetailPopup();hideFriendInstancePreview({immediate:true});renderNotificationPanel();void loadNotifications(true);panel.querySelector('[data-notification-refresh]')?.focus();}
   else{notificationReply=null;resumeAutoRefresh();if(restoreFocus)elements.notificationsButton.focus();imageController?.sync();}
 }
 window.addEventListener('resize',positionNotificationPanel);
@@ -2965,6 +3170,7 @@ function render({ resetScroll = false, hydrationMode = 'normal', priorityLocatio
   resumeAutoRefresh();
   renderNotificationPanel();
   renderCalendarPopup();
+  renderUserDetailPopup();
   hideFriendInstancePreview({ immediate: true });
   closeFavoriteMenu();
   const friendScroll = elements.friendList?.scrollTop || 0;
@@ -3314,7 +3520,7 @@ function clearDisplayedData() {
   diagnosticLog.clear();
   notificationProfileReads.clear();notificationProfileFailures.clear();
   if(notificationBulk)notificationBulk.stop=true;notificationBulk=null;
-  notifications?.dispose();notifications=null;notificationReply=null;notificationMemoComposing=false;iconFrames.reset();notificationLocal.select('');notificationImageSaves.clear();setNotificationPanelOpen(false);updateNotificationBadge();
+  notifications?.dispose();notifications=null;notificationReply=null;notificationMemoComposing=false;iconFrames.reset();profileEffects.reset();closeUserDetailPopup();mutualCountsCache.clear();notificationLocal.select('');notificationImageSaves.clear();setNotificationPanelOpen(false);updateNotificationBadge();
   state.recent = { account: '', rows: [], ready: false, loading: false, error: false, token: state.recent.token + 1 };
   worldFavorites = null;
   worldCatalog=new WorldCatalog(); worldView={selected:'recent',loading:false,error:false,token:worldView.token+1,editor:null};
@@ -3820,6 +4026,46 @@ document.addEventListener('click', (event) => {
   if (!calendarView.selectedEventId && !calendarView.editor) return;
   if (event.target.closest('#calendarPopup') || event.target.closest('[data-calendar-event]') || event.target.closest('[data-calendar-personal]')) return;
   closeCalendarEventPopup();
+});
+
+elements.list?.addEventListener('click', onUserDetailTriggerClick);
+elements.friendInstancePreview?.addEventListener('click', onUserDetailTriggerClick);
+elements.userDetailPopup?.addEventListener('click', onUserDetailPopupClick);
+elements.userDetailPopup?.addEventListener('input', (event) => {
+  if (!event.target.matches('[data-user-note-input]') || !userDetailState) return;
+  userDetailState.noteDraft = event.target.value;
+  const count = elements.userDetailPopup.querySelector('.user-detail-note-count');
+  if (count) count.textContent = `${event.target.value.length} / ${CONFIG.USER_NOTE_MAX_LENGTH}`;
+});
+elements.userDetailPopup?.addEventListener('compositionstart', (event) => {
+  if (event.target.matches('[data-user-note-input]')) userDetailNoteComposing = true;
+});
+elements.userDetailPopup?.addEventListener('compositionend', (event) => {
+  if (!event.target.matches('[data-user-note-input]')) return;
+  userDetailNoteComposing = false;
+  if (userDetailState) userDetailState.noteDraft = event.target.value;
+});
+document.addEventListener('click', (event) => {
+  if (!userDetailState) return;
+  // composedPath, not closest: a click inside the popup can re-render
+  // it mid-dispatch (e.g. opening the note editor), detaching the
+  // clicked node before this handler runs. The dispatch-time path
+  // still shows where the click actually started (the notification
+  // panel's outside-click handler works the same way).
+  const path = event.composedPath();
+  if (path.includes(elements.userDetailPopup)) return;
+  if (path.some(node => node instanceof Element && node.hasAttribute('data-user-detail'))) return;
+  closeUserDetailPopup();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && userDetailState && !event.isComposing) {
+    event.preventDefault(); event.stopImmediatePropagation(); closeUserDetailPopup();
+  }
+}, true);
+elements.showIconFrames.addEventListener('change', () => {
+  if (!userDetailState) return;
+  if (state.showIconFrames) void ensureProfileEffects();
+  renderUserDetailPopup();
 });
 
 elements.notificationsButton?.addEventListener('click',()=>setNotificationPanelOpen(elements.notificationPanel.classList.contains('hidden')));
