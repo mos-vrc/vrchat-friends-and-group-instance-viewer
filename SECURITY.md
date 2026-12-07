@@ -10,6 +10,8 @@ Chromeの既存VRChatログインセッションを使います。ユーザー�
 
 画像は`vrchat.com`、`api.vrchat.cloud`、`files.vrchat.cloud`、`assets.vrchat.com`（バッジ画像）に限定します。画像配信のリダイレクトはCSPと最終URLを検証します。前二者はChromeのCookie処理を使用し、files.vrchat.cloudとassets.vrchat.comは`credentials: omit`です。`blob:`は取得済み画像の表示に使用します。
 
+`assets.vrchat.com`は必須のHost permissionではなく、任意権限（optional host permission）です。バッジ画像のあるユーザー詳細を開いたときに限り、Chrome標準の許可ダイアログで利用者の承認を求めます（求めるのはページを開いている間1回まで）。承認がない間はバッジ画像を取得せず、バッジ名の文字表示で代替します。必須権限にしないのは、更新で必須のHost permissionが増えるとChromeが全利用者の拡張機能を再承認まで無効化してしまうためです（v2.0.1.6で実際に発生）。
+
 開発者サーバーへのユーザーデータ送信、アクセス解析、外部テレメトリ、広告SDKはありません。
 
 ## API変更要求のOrigin

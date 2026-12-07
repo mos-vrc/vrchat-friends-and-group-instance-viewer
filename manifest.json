@@ -14,7 +14,9 @@
   "host_permissions": [
     "https://vrchat.com/*",
     "https://api.vrchat.cloud/*",
-    "https://files.vrchat.cloud/*",
+    "https://files.vrchat.cloud/*"
+  ],
+  "optional_host_permissions": [
     "https://assets.vrchat.com/*"
   ],
   "icons": {
