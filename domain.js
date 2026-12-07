@@ -36,6 +36,9 @@ const ALLOWED_IMAGE_HOSTS = Object.freeze(new Set([
   'vrchat.com',
   'api.vrchat.cloud',
   'files.vrchat.cloud',
+  // Official badge artwork (badgeImageUrl in /profile) is served from
+  // VRChat's asset CDN; without it every badge fell back to text.
+  'assets.vrchat.com',
 ]));
 
 /**
