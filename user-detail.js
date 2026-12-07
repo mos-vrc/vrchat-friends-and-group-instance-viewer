@@ -124,7 +124,7 @@ export function renderUserDetail(view) {
     : '';
   const badges = view.badges?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('バッジ'))}</h4><div class="user-detail-badges">${view.badges.map(badge => badge.imageUrl
-        ? `<img class="user-detail-badge" data-image-src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" decoding="async">`
+        ? `<img class="user-detail-badge" data-image-src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" title="${escapeHtml(badge.name)}" decoding="async">`
         : `<span class="user-detail-badge-name">${escapeHtml(badge.name)}</span>`).join('')}</div></div>`
     : '';
   return `<section class="user-detail" aria-label="${escapeHtml(t('ユーザー詳細'))}">

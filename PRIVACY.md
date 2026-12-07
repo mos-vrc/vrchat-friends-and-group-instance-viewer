@@ -51,7 +51,7 @@ InviteMeを実行した場合は、対象インスタンスへの自分宛て招
 
 ## 5. 通信先と外部への共有
 
-機能提供のためにVRChat公式Webサイト・APIと通信します。通常APIの通信先はhttps://vrchat.com/api/1/です。画像はvrchat.com、api.vrchat.cloud、files.vrchat.cloudから取得します。これらの画像取得に必要なHost permissionを使用します。
+機能提供のためにVRChat公式Webサイト・APIと通信します。通常APIの通信先はhttps://vrchat.com/api/1/です。画像はvrchat.com、api.vrchat.cloud、files.vrchat.cloud、assets.vrchat.comから取得します。これらの画像取得に必要なHost permissionを使用します。
 
 ユーザーデータを開発者自身のサーバーへ送信しません。Google Analytics等のアクセス解析、Sentry等の外部テレメトリ、広告SDK、広告配信、ユーザーデータの販売、データブローカーへの提供、信用力評価・融資判断に使用しません。
 

@@ -8,7 +8,7 @@ Chromeの既存VRChatログインセッションを使います。ユーザー�
 
 通常APIは`https://vrchat.com/api/1/`に限定します。`native-session.js`と`session.js`がHTTPS、ホスト、標準ポート、パスを検証し、URL内の資格情報を拒否します。表示タブ自身がAPIを取得します。任意のヘッダーを転送しません。互換用のWorker経路も自身の拡張機能からの要求だけを受け付けます。APIのリダイレクトは拒否します。
 
-画像は`vrchat.com`、`api.vrchat.cloud`、`files.vrchat.cloud`に限定します。画像配信のリダイレクトはCSPと最終URLを検証します。前二者はChromeのCookie処理を使用し、files.vrchat.cloudは`credentials: omit`です。`blob:`は取得済み画像の表示に使用します。
+画像は`vrchat.com`、`api.vrchat.cloud`、`files.vrchat.cloud`、`assets.vrchat.com`（バッジ画像）に限定します。画像配信のリダイレクトはCSPと最終URLを検証します。前二者はChromeのCookie処理を使用し、files.vrchat.cloudとassets.vrchat.comは`credentials: omit`です。`blob:`は取得済み画像の表示に使用します。
 
 開発者サーバーへのユーザーデータ送信、アクセス解析、外部テレメトリ、広告SDKはありません。
 
