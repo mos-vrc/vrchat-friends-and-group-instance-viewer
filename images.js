@@ -15,7 +15,7 @@ export class ImagePool {
     this.entries = new Map(); this.queue = []; this.active = 0;
     this.nextStart = 0; this.cooldownUntil = 0; this.timer = null;
   }
-  acquire(raw, fallbackRaw = '', {defer=false} = {}) {
+  acquire(raw, fallbackRaw = '', {defer=false, maxBytes=0} = {}) {
     const url = safeImageUrl(raw), fallback = safeImageUrl(fallbackRaw || this.fallbackFor(raw));
     if (!this.allowed(url) || (fallback && !this.allowed(fallback))) throw new Error('Invalid image URL');
     let entry = this.entries.get(url);
@@ -23,7 +23,8 @@ export class ImagePool {
       this.entries.delete(url); entry = null;
     }
     if (!entry) {
-      entry = { url, fallback, scope: this.getScope(), refs: 0, state: 'queued', at: Date.now(), size: 0 };
+      entry = { url, fallback, scope: this.getScope(), refs: 0, state: 'queued', at: Date.now(), size: 0,
+        limit: maxBytes > 0 ? maxBytes : this.maxBytes };
       entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
       // A detached consumer may release the request before attaching its handler.
       entry.promise.catch(() => {});
@@ -68,7 +69,7 @@ export class ImagePool {
     this.download(entry).finally(() => { this.active--; this.trim(); this.pump(); });
     if (this.active < this.concurrency) this.pump();
   }
-  async body(url, signal) {
+  async body(url, signal, limit = this.maxBytes) {
     const host = new URL(url).hostname;
     const response = await this.fetcher(url, { signal, cache: 'default',
       credentials: ['vrchat.com', 'api.vrchat.cloud'].includes(host) ? 'include' : 'omit',
@@ -86,7 +87,7 @@ export class ImagePool {
       await response.body?.cancel();
       const error = new Error(`Image HTTP ${response.status}`); error.status = response.status; throw error;
     }
-    if (Number(response.headers.get('Content-Length')) > this.maxBytes) {
+    if (Number(response.headers.get('Content-Length')) > limit) {
       await response.body?.cancel(); throw new Error('Image too large');
     }
     const reader = response.body.getReader(), chunks = []; let size = 0;
@@ -94,7 +95,7 @@ export class ImagePool {
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
         size += value.byteLength;
-        if (size > this.maxBytes) { await reader.cancel(); throw new Error('Image too large'); }
+        if (size > limit) { await reader.cancel(); throw new Error('Image too large'); }
         chunks.push(value);
       }
     } finally { reader.releaseLock(); }
@@ -117,13 +118,13 @@ export class ImagePool {
       const saved = await this.persistent.read(entry.url, entry.scope);
       if (entry.cancelled || entry.controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
       let blob = saved.blob;
-      try { if (!blob) blob = await this.body(entry.url, entry.controller.signal); }
+      try { if (!blob) blob = await this.body(entry.url, entry.controller.signal, entry.limit); }
       catch (error) {
         // No timeout/network/429 replay. A definitive missing sized endpoint
         // can use its original image once, within the same slot and deadline.
         if (![400, 404, 415].includes(error.status) || !entry.fallback || entry.fallback === entry.url
           || entry.controller.signal.aborted) throw error;
-        blob = await this.body(entry.fallback, entry.controller.signal);
+        blob = await this.body(entry.fallback, entry.controller.signal, entry.limit);
       }
       if (entry.cancelled || entry.controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
       entry.objectUrl = this.createUrl(blob); entry.size = blob.size;
@@ -226,7 +227,7 @@ export class ImageController {
     const item = this.items.get(image);
     if (!item || item.handle || document.hidden || !image.isConnected) return;
     image.dataset.imageState = 'loading';
-    try { item.handle = this.pool.acquire(item.url, image.dataset.imageFallbackSrc, {defer:true}); }
+    try { item.handle = this.pool.acquire(item.url, image.dataset.imageFallbackSrc, {defer:true, maxBytes:Number(image.dataset.imageMaxBytes) || 0}); }
     catch { image.dataset.imageState = 'error'; showImagePlaceholder(image); return; }
     const handle=item.handle;
     handle.promise.then(url => {

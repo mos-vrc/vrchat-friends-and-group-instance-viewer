@@ -52,6 +52,10 @@ export const CONFIG = Object.freeze({
   IMAGE_CONCURRENCY: 10,
   IMAGE_TIMEOUT_MS: 20000,
   IMAGE_MIN_INTERVAL_MS: 10,
+  // Profile-effect animations are 168-frame WebPs that run past the
+  // pool's general 8 MiB per-image bound (observed 9,304,752 bytes), so
+  // the user-detail effect image carries this higher per-image bound.
+  PROFILE_EFFECT_IMAGE_MAX_BYTES: 16 * 1024 * 1024,
   CACHE_WRITE_DELAY_MS: 300,
   WORLD_CACHE_TTL_MS: 7 * 24 * 60 * 60 * 1000,
   WORLD_STALE_MAX_AGE_MS: 30 * 24 * 60 * 60 * 1000,

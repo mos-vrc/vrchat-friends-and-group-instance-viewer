@@ -1,6 +1,7 @@
 // User-detail hover: pure helpers and render for the profile popup.
 // No DOM access and no fetching here; app.js owns state and passes a
 // plain view model in, mirroring calendar-view.js.
+import { CONFIG } from './config.js';
 import { escapeHtml } from './domain.js';
 import { t } from './i18n.js';
 import { uiText } from './ui-format.js';
@@ -123,8 +124,8 @@ export function renderUserDetail(view) {
     : '';
   const badges = view.badges?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('バッジ'))}</h4><div class="user-detail-badges">${view.badges.map(badge => badge.imageUrl
-        ? `<img class="user-detail-badge" data-image-src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" title="${escapeHtml(badge.name)}" decoding="async">`
-        : `<span class="user-detail-badge-name" title="${escapeHtml(badge.name)}">${escapeHtml(badge.name)}</span>`).join('')}</div></div>`
+        ? `<img class="user-detail-badge" data-image-src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" decoding="async">`
+        : `<span class="user-detail-badge-name">${escapeHtml(badge.name)}</span>`).join('')}</div></div>`
     : '';
   return `<section class="user-detail" aria-label="${escapeHtml(t('ユーザー詳細'))}">
     <div class="user-detail-media">
@@ -151,6 +152,6 @@ export function renderUserDetail(view) {
       ${renderNoteSection(view.note)}
       ${view.profileFailed ? `<p class="user-detail-error">${escapeHtml(t('詳細を取得できませんでした。'))}</p>` : ''}
     </div>
-    ${view.effectUrl ? `<img class="user-detail-effect" data-image-src="${escapeHtml(view.effectUrl)}" alt="" aria-hidden="true" decoding="async">` : ''}
+    ${view.effectUrl ? `<img class="user-detail-effect" data-image-src="${escapeHtml(view.effectUrl)}" data-image-max-bytes="${CONFIG.PROFILE_EFFECT_IMAGE_MAX_BYTES}" alt="" aria-hidden="true" decoding="async">` : ''}
   </section>`;
 }

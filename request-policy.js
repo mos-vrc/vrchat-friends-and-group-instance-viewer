@@ -37,21 +37,26 @@ export function allowedWriteRequest(pathname, method, bodyText, hasSearch = fals
       let body; try { body = JSON.parse(bodyText); } catch { return false; }
       return Boolean(body) && Object.keys(body).length === 1 && typeof body.isFollowing === 'boolean';
     }
+    // Friend note save: POST /userNotes with exactly {targetUserId, note},
+    // the shape the official profile page uses (verified live 2026-12-07;
+    // PUT /users/{id} only edits oneself and 403s for friends). Newlines
+    // and tabs are legitimate note content; other control characters are
+    // not. An empty note is allowed (it clears the note). The 1024 cap is
+    // a local bound — VRChat publishes no limit and the official editor
+    // has no maxlength.
+    if (pathname === '/api/1/userNotes') {
+      let body; try { body = JSON.parse(bodyText); } catch { return false; }
+      return Boolean(body) && typeof body === 'object' && Object.keys(body).length === 2
+        && typeof body.targetUserId === 'string' && /^usr_[A-Za-z0-9_-]+$/.test(body.targetUserId)
+        && typeof body.note === 'string'
+        && body.note.length <= CONFIG.USER_NOTE_MAX_LENGTH
+        && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(body.note);
+    }
     return false;
   }
   if (method === 'DELETE') return /^\/api\/1\/favorites\/fvrt_[A-Za-z0-9_-]+$/.test(pathname);
   if (method !== 'PUT') return false;
   let body; try { body = JSON.parse(bodyText); } catch { return false; }
-  // Friend note save: exactly one string field. Newlines and tabs are
-  // legitimate note content; other control characters are not. An empty
-  // note is allowed (it clears the note). The 1024 cap is a local bound —
-  // VRChat publishes no limit and the official editor has no maxlength.
-  if (/^\/api\/1\/users\/usr_[A-Za-z0-9_-]+$/.test(pathname)) {
-    return Boolean(body) && typeof body === 'object' && Object.keys(body).length === 1
-      && typeof body.note === 'string'
-      && body.note.length <= CONFIG.USER_NOTE_MAX_LENGTH
-      && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(body.note);
-  }
   return /^\/api\/1\/favorite\/group\/(?:friend\/group_[012]|world\/worlds(?:0|[1-9]\d*)|vrcPlusWorld\/vrcPlusWorlds[1-9]\d*|avatar\/avatars[1-9]\d*)\/usr_[A-Za-z0-9_-]+$/.test(pathname)
     && Boolean(body) && Object.keys(body).length === 1 && typeof body.displayName === 'string'
     && body.displayName.trim().length > 0 && body.displayName.trim().length <= CONFIG.FAVORITE_GROUP_NAME_MAX_LENGTH

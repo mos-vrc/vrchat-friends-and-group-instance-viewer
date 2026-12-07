@@ -329,14 +329,19 @@ export class VrchatApiClient {
   // allowlist (request-policy.js) enforces the same shape again before
   // anything is sent. Validation mirrors the allowlist so a programming
   // error fails locally instead of becoming a rejected request.
+  // Friend notes live behind the userNotes collection, not the user
+  // resource: PUT /users/{id} is rejected for anyone but oneself
+  // (403 "You can only edit yourself, not other users.", verified live
+  // 2026-12-07). The official profile page saves with
+  // POST /userNotes {targetUserId, note}; an empty note clears it.
   updateUserNote(userId, note) {
     if (typeof userId !== 'string' || !/^usr_[A-Za-z0-9_-]+$/.test(userId)) throw new Error('Invalid user ID.');
     if (typeof note !== 'string' || note.length > CONFIG.USER_NOTE_MAX_LENGTH
       || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(note)) throw new Error('Invalid note.');
-    return this.fetchJson(`/users/${encodeURIComponent(userId)}`, {
-      method: 'PUT',
+    return this.fetchJson('/userNotes', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ note }),
+      body: JSON.stringify({ targetUserId: userId, note }),
     });
   }
 
