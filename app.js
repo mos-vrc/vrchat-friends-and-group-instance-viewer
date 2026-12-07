@@ -32,7 +32,7 @@ import { captureStableView, restoreStableView } from "./view-position.js";
 import { JsonStorage } from "./storage.js";
 import { DataRepository, VrchatApiClient } from "./api.js";
 import { InstanceHydrationController } from "./hydration.js";
-import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, friendIsOnline, instanceOwnerId, isOnWebsite, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, resolveFriendLocation, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
+import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, resolveFriendLocation, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
 
 const elements = {
   status: document.getElementById('status'),
@@ -687,7 +687,7 @@ function getFriendSidebarRows() {
 
   const filtered = state.friends.filter((friend) => {
     if (!friendIsOnline(friend) && !elements.showOffline?.checked) return false;
-    if (!elements.showOnWebsite?.checked && isOnWebsite(friend)) {
+    if (!elements.showOnWebsite?.checked && onlineStatusInfo(friend).className === 'online-website') {
       return false;
     }
 
@@ -2340,7 +2340,7 @@ function isValidFriendPreviewAnchor(item) {
 function friendPreviewEntry(item) {
   if (!isValidFriendPreviewAnchor(item)) return null;
   const friend = state.friendIndex.get(item.dataset.friendId);
-  if (!friend || isOnWebsite(friend)) return null;
+  if (!friend || onlineStatusInfo(friend).className === 'online-website') return null;
   const location = resolveFriendLocation(friend);
   if (classifyPermission(location) === PERMISSIONS.PRIVATE || location === 'private') return null;
   return reverseEntryForFriend(friend);

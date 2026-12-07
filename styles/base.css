@@ -321,6 +321,7 @@ body.sidebar-collapsed .sidebar-toggle {
 .online-ask-me { color: #f29a38; }
 .online-dnd { color: #ef4b55; }
 .online-offline { color: #6b737b; text-shadow: none; }
+.online-website { color: #8a939d; text-shadow: none; }
 .friend-state {
   display: inline-block;
   max-width: 100%;

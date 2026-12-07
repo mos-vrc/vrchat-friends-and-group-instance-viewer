@@ -19,6 +19,7 @@ const ONLINE_STATUS = Object.freeze({
   ONLINE: { className: 'online-active', label: 'Online' },
   ASK_ME: { className: 'online-ask-me', label: 'Ask Me' },
   DND: { className: 'online-dnd', label: 'Do Not Disturb' },
+  WEBSITE: { className: 'online-website', label: 'OtherPlatform' },
   OFFLINE: { className: 'online-offline', label: 'Offline' },
 });
 
@@ -180,30 +181,21 @@ export function permissionBadgeClass(permission) {
   return `perm-${normalized.replace(/_/g, '-').replace(/\+/g, '-plus')}`;
 }
 
-// Whether the friend is currently active on the VRChat website rather
-// than in the game client. `platform: "web"` is the current-platform
-// signal; `last_platform` is intentionally ignored because it describes
-// the last platform used, not necessarily the current one. This is a
-// location/filter concept only (the friend has no joinable instance):
-// it never decides the displayed status. The official profile shows a
-// website user with their real status (status "active" renders as
-// "Online"), so onlineStatusInfo below is purely status-driven.
-export function isOnWebsite(friend) {
-  const rawStatus = String(friend?.status || friend?.state || '').trim().toLowerCase();
-  const platform = String(friend?.platform || '').trim().toLowerCase();
-  return platform === 'web'
-    || rawStatus === 'on website' || rawStatus === 'on_website' || rawStatus === 'web';
-}
-
 export function onlineStatusInfo(friend) {
   const rawStatus = String(friend?.status || friend?.state || '').trim().toLowerCase();
+  const platform = String(friend?.platform || '').trim().toLowerCase();
+
+  // `platform: "web"` is the current-platform signal we can use for the
+  // website activity state. `last_platform` is intentionally ignored because
+  // it describes the last platform used, not necessarily the current one.
+  if (platform === 'web'
+    || rawStatus === 'on website' || rawStatus === 'on_website' || rawStatus === 'web') {
+    return ONLINE_STATUS.WEBSITE;
+  }
 
   switch (rawStatus) {
     case 'active':
     case 'online':
-    case 'on website':
-    case 'on_website':
-    case 'web':
       return ONLINE_STATUS.ONLINE;
     case 'join me':
     case 'join_me':
@@ -224,10 +216,12 @@ export function onlineStatusInfo(friend) {
 }
 
 export function friendStateText(friend) {
-  // This is the location/permission slot: a friend who is active on the
-  // website has location "offline" (no world), so they read "Offline"
-  // here while their status dot and label carry the real status — the
-  // same combination the official profile shows (Online, no world).
+  // `location: "offline"` is also used when a friend is active on the
+  // VRChat website. In that case the visible secondary label should describe
+  // the actual activity state instead of the location-derived permission.
+  if (onlineStatusInfo(friend).className === ONLINE_STATUS.WEBSITE.className) {
+    return ONLINE_STATUS.WEBSITE.label;
+  }
   return permissionLabel(classifyPermission(resolveFriendLocation(friend)));
 }
 

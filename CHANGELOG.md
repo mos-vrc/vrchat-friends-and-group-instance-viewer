@@ -1,9 +1,5 @@
 # 更新履歴
 
-## v2.0.1.4 — 2026-12-07
-### Fixed
-- Friends who are active on the VRChat website (platform "web", e.g. status "active" with location "offline") no longer display as "OtherPlatform": the shown status is now the friend's real status (Online / Join Me / Ask Me / Do Not Disturb / Offline), matching the official VRChat profile, which shows a website user with their real status and no platform label. This applies to the status dot and label in the friend lists and sidebar, the user-detail hover's status, and the friend rows' state/location text (a website friend has no world, so that slot now reads "Offline" — the same combination the official profile shows: a real status with no world). The website state remains available internally (`isOnWebsite`) for the existing display filters (the "OtherPlatformを表示" settings), the no-instance-preview rule, placeholder thumbnails, and sorting (website friends now sort with the Offline group instead of a separate "OtherPlatform" group).
-
 ## v2.0.1.3 — 2026-12-07
 
 - ユーザー詳細のバッジが画像で表示されるようにした（これまでは画像の取得先が許可範囲外で、常に文字表示だった）。画像にマウスを重ねるとバッジ名も出る。あわせて、画像の取得先として assets.vrchat.com を許可するホスト権限を追加した。
