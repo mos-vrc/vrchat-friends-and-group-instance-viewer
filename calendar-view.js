@@ -3,6 +3,7 @@
 // fetching here; app.js owns state and passes plain data in.
 import { escapeHtml } from './domain.js';
 import { t } from './i18n.js';
+import { normalizeFractionGlyphs } from './ui-format.js';
 
 const CATEGORY_LABELS = {
   arts: 'Arts',
@@ -199,7 +200,8 @@ export function renderCalendarMonth({ view, locale }) {
       const lanesHtml = laneCount ? `<span class="calendar-lanes">${[...Array(laneCount)].map((_, lane) => {
         const segment = segments.find(row => row.lane === lane);
         if (!segment) return '<span class="calendar-lane-empty"></span>';
-        return `<span class="calendar-seg${segment.isStart ? ' start' : ''}${segment.isEnd ? ' end' : ''}${segment.joinLeft ? ' join-l' : ''}${segment.joinRight ? ' join-r' : ''}${segment.event.personal ? ' personal' : ''}${!segment.event.personal && starredIds.has(segment.event.id) ? ' starred' : ''}" ${segment.event.personal ? `data-calendar-personal="${escapeHtml(segment.event.id)}"` : `data-calendar-event="${escapeHtml(segment.event.id)}"`} title="${escapeHtml(segment.event.title || '')}">${segment.showTitle ? escapeHtml(segment.event.title || '') : ''}</span>`;
+        const segTitle = segment.event.personal ? (segment.event.title || '') : normalizeFractionGlyphs(segment.event.title || '');
+        return `<span class="calendar-seg${segment.isStart ? ' start' : ''}${segment.isEnd ? ' end' : ''}${segment.joinLeft ? ' join-l' : ''}${segment.joinRight ? ' join-r' : ''}${segment.event.personal ? ' personal' : ''}${!segment.event.personal && starredIds.has(segment.event.id) ? ' starred' : ''}" ${segment.event.personal ? `data-calendar-personal="${escapeHtml(segment.event.id)}"` : `data-calendar-event="${escapeHtml(segment.event.id)}"`} title="${escapeHtml(segTitle)}">${segment.showTitle ? escapeHtml(segTitle) : ''}</span>`;
       }).join('')}${overflow > 0 ? `<span class="calendar-more">+${overflow}</span>` : ''}</span>` : '';
       return `<button type="button" class="calendar-day${day.inMonth ? '' : ' outside'}${day.key === todayKey ? ' today' : ''}${day.key === view.selectedDay ? ' selected' : ''}" data-calendar-day="${day.key}" aria-label="${day.key}">
         <span class="calendar-day-number">${day.date.getDate()}</span>
@@ -248,8 +250,8 @@ export function renderCalendarDayList({ view, locale }) {
       const group = view.groups.get(event.ownerId);
       return `<button type="button" class="calendar-day-event${event.id === view.selectedEventId ? ' selected' : ''}${starredIds.has(event.id) ? ' starred' : ''}" data-calendar-event="${escapeHtml(event.id)}">
       <span class="calendar-day-event-time">${escapeHtml(range)}</span>
-      <span class="calendar-day-event-title">${escapeHtml(event.title || '')}</span>
-      <span class="calendar-day-event-meta">${escapeHtml(calendarCategoryLabel(event.category))}${group?.name ? ` ・ ${escapeHtml(group.name)}` : ''}</span>
+      <span class="calendar-day-event-title">${escapeHtml(normalizeFractionGlyphs(event.title || ''))}</span>
+      <span class="calendar-day-event-meta">${escapeHtml(calendarCategoryLabel(event.category))}${group?.name ? ` ・ ${escapeHtml(normalizeFractionGlyphs(group.name))}` : ''}</span>
     </button>`;
     }).join('');
   return `<section class="calendar-day-list" aria-label="${escapeHtml(view.selectedDay)}">
@@ -272,10 +274,10 @@ export function renderCalendarEventDetail({ event, group, detailImageUrl, locale
       <button type="button" class="calendar-detail-close" data-calendar-popup-close aria-label="${escapeHtml(t('閉じる'))}">×</button>
     </div>
     <div class="calendar-detail-body">
-      <h3 class="calendar-detail-title">${escapeHtml(event.title || '')}</h3>
-      <div class="calendar-detail-group">${group?.iconUrl ? `<img data-image-src="${escapeHtml(group.iconUrl)}" alt="">` : ''}<span>${escapeHtml(group?.name || t('グループ'))}</span></div>
+      <h3 class="calendar-detail-title">${escapeHtml(normalizeFractionGlyphs(event.title || ''))}</h3>
+      <div class="calendar-detail-group">${group?.iconUrl ? `<img data-image-src="${escapeHtml(group.iconUrl)}" alt="">` : ''}<span>${escapeHtml(normalizeFractionGlyphs(group?.name || t('グループ')))}</span></div>
       <div class="calendar-detail-meta">${escapeHtml(metaLine)}</div>
-      ${event.description ? `<p class="calendar-detail-description">${escapeHtml(event.description)}</p>` : ''}
+      ${event.description ? `<p class="calendar-detail-description">${escapeHtml(normalizeFractionGlyphs(event.description))}</p>` : ''}
       <a class="calendar-detail-view" href="${escapeHtml(buildCalendarEventPageUrl(event))}" target="_blank" rel="noopener noreferrer">View</a>
     </div>
   </section>`;

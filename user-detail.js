@@ -4,7 +4,7 @@
 import { CONFIG } from './config.js';
 import { escapeHtml } from './domain.js';
 import { t } from './i18n.js';
-import { uiText } from './ui-format.js';
+import { uiText, normalizeFractionGlyphs } from './ui-format.js';
 
 // Verified against official profile pages on 2026-12-07 (two users per
 // tier, one for veteran): the highest system_trust_* tier tag decides
@@ -102,7 +102,7 @@ function renderNoteSection(note) {
   if (!note.editing) {
     return `<div class="user-detail-note">
       <div class="user-detail-note-head"><span>${escapeHtml(t('メモ'))}</span><button type="button" class="user-detail-note-edit" data-user-note-edit>${escapeHtml(t('編集'))}</button></div>
-      ${note.value ? `<p class="user-detail-note-text">${escapeHtml(note.value)}</p>` : ''}
+      ${note.value ? `<p class="user-detail-note-text">${escapeHtml(normalizeFractionGlyphs(note.value))}</p>` : ''}
     </div>`;
   }
   return `<div class="user-detail-note">
@@ -136,13 +136,13 @@ export function renderUserDetail(view) {
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('言語'))}</h4><p>${view.languages.map(name => escapeHtml(name)).join('、')}</p></div>`
     : '';
   const bio = view.bio
-    ? `<div class="user-detail-block"><h4>${escapeHtml(t('自己紹介'))}</h4><p class="user-detail-bio">${escapeHtml(view.bio)}</p></div>`
+    ? `<div class="user-detail-block"><h4>${escapeHtml(t('自己紹介'))}</h4><p class="user-detail-bio">${escapeHtml(normalizeFractionGlyphs(view.bio))}</p></div>`
     : '';
   const links = view.bioLinks?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('リンク'))}</h4><ul class="user-detail-links">${view.bioLinks.map(url => `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(bioLinkLabel(url))}</a></li>`).join('')}</ul></div>`
     : '';
   const groupChipInner = view.groupChip
-    ? `${view.groupChip.iconUrl ? `<img data-image-src="${escapeHtml(view.groupChip.iconUrl)}" alt="" decoding="async">` : ''}<span>${escapeHtml(view.groupChip.name)}</span>`
+    ? `${view.groupChip.iconUrl ? `<img data-image-src="${escapeHtml(view.groupChip.iconUrl)}" alt="" decoding="async">` : ''}<span>${escapeHtml(normalizeFractionGlyphs(view.groupChip.name))}</span>`
     : '';
   const groupChip = view.groupChip
     ? view.groupChip.groupUrl
@@ -151,8 +151,8 @@ export function renderUserDetail(view) {
     : '';
   const badges = view.badges?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('バッジ'))}</h4><div class="user-detail-badges">${view.badges.map(badge => badge.imageUrl
-        ? `<img class="user-detail-badge" src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" title="${escapeHtml(badge.name)}" decoding="async">`
-        : `<span class="user-detail-badge-name">${escapeHtml(badge.name)}</span>`).join('')}</div></div>`
+        ? `<img class="user-detail-badge" src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(normalizeFractionGlyphs(badge.name))}" title="${escapeHtml(normalizeFractionGlyphs(badge.name))}" decoding="async">`
+        : `<span class="user-detail-badge-name">${escapeHtml(normalizeFractionGlyphs(badge.name))}</span>`).join('')}</div></div>`
     : '';
   return `<section class="user-detail" aria-label="${escapeHtml(t('ユーザー詳細'))}">
     <div class="user-detail-media">
@@ -162,13 +162,13 @@ export function renderUserDetail(view) {
       <div class="user-detail-identity">
         ${profileLink(view.avatarHtml, 'user-detail-icon-link')}
         <div class="user-detail-identity-text">
-          <div class="user-detail-name-row"><h3 class="user-detail-name">${escapeHtml(view.displayName)}</h3>${groupChip}</div>
-          <div class="user-detail-status"><span class="online-dot ${escapeHtml(view.statusClass)}" aria-hidden="true">●</span><span>${escapeHtml(view.statusLabel)}</span>${view.pronouns ? `<span class="user-detail-pronouns">${escapeHtml(view.pronouns)}</span>` : ''}</div>
+          <div class="user-detail-name-row"><h3 class="user-detail-name">${escapeHtml(normalizeFractionGlyphs(view.displayName))}</h3>${groupChip}</div>
+          <div class="user-detail-status"><span class="online-dot ${escapeHtml(view.statusClass)}" aria-hidden="true">●</span><span>${escapeHtml(view.statusLabel)}</span>${view.pronouns ? `<span class="user-detail-pronouns">${escapeHtml(normalizeFractionGlyphs(view.pronouns))}</span>` : ''}</div>
           <div class="user-detail-rank">${escapeHtml(view.rankLabel)}</div>
         </div>
       </div>
-      ${view.statusDescription ? `<p class="user-detail-status-text">${escapeHtml(view.statusDescription)}</p>` : ''}
-      ${view.locationText ? `<div class="user-detail-location">${escapeHtml(view.locationText)}</div>` : ''}
+      ${view.statusDescription ? `<p class="user-detail-status-text">${escapeHtml(normalizeFractionGlyphs(view.statusDescription))}</p>` : ''}
+      ${view.locationText ? `<div class="user-detail-location">${escapeHtml(normalizeFractionGlyphs(view.locationText))}</div>` : ''}
       ${view.lastActiveText ? `<div class="user-detail-location">${escapeHtml(uiText('lastActivity'))} ${escapeHtml(view.lastActiveText)}</div>` : ''}
       ${mutuals}
       ${languages}

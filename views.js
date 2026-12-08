@@ -2,7 +2,7 @@ import {readFailureMessage} from "./ui-feedback.js";
 import {worldPlatforms, worldIsUnavailable} from "./world-catalog.js";
 import {avatarPlatforms, avatarIsUnavailable} from "./avatar-catalog.js";
 import {t, lt} from "./i18n.js";
-import {formatActivityDateTime, uiText} from "./ui-format.js";
+import {formatActivityDateTime, uiText, normalizeFractionGlyphs} from "./ui-format.js";
 import {CONFIG, PERMISSIONS, TABS} from "./config.js";
 import {classifyPermission, effectiveInstanceUserCount, escapeHtml, friendIsOnline, friendStateText, instanceOwnerId, nonFriendOwnerForEntry, onlineStatusInfo, permissionBadgeClass, permissionLabel, participantsForEntry, resolveFriendLocation, regionLabel, sortParticipants, uniqueUsers} from "./domain.js";
 
@@ -45,7 +45,7 @@ export function createViews({
     const permissionClass = permissionBadgeClass(permission);
 
     const worldName = friendLocationLabel(friend, entry);
-    const groupName = entry?.groupName || entry?.instanceData?.group?.name || entry?.instanceData?.groupName || '';
+    const groupName = normalizeFractionGlyphs(entry?.groupName || entry?.instanceData?.group?.name || entry?.instanceData?.groupName || '');
     const locationTitle = groupName ? `${worldName} / ${groupName}` : worldName;
 
     let countText = '';
@@ -80,7 +80,7 @@ export function createViews({
   }
 
   function renderFriendSidebarItem(friend) {
-    const name = friend.displayName || friend.username || friend.id;
+    const name = normalizeFractionGlyphs(friend.displayName || friend.username || friend.id);
     const status = onlineStatusInfo(friend);
     const location = resolveFriendLocation(friend);
     const entry = reverseEntryForFriend(friend);
@@ -133,10 +133,11 @@ export function createViews({
     ${group?`<div class="world-list-heading"><h2 title="${escapeHtml(group.label)}">${escapeHtml(group.label)}</h2><button type="button" data-world-edit title="${escapeHtml(t('リスト名を変更'))}" aria-label="${escapeHtml(t('リスト名を変更'))}"${state.favoriteMutationPending?' disabled':''}><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 13 9-9 3 3-9 9-4 1zM11 6l3 3"/></svg></button></div>`:`<div class="world-list-heading"><h2>${escapeHtml(t('足跡'))}</h2></div>`}${edit}
     <div class="recent-notice" role="status">${escapeHtml(notice)}</div><div class="recent-world-grid">${rows.map(world=>{
         const unavailable=worldIsUnavailable(world);
-        const thumb=unavailable?'':displayImageUrl(world.thumbnailImageUrl||world.imageUrl||'','world'), platforms=unavailable?null:worldPlatforms(world), name=unavailable?t('情報取得不可'):world.loadFailed?t('読み込み失敗'):world.name||t('ワールド情報を取得中…');
+        const thumb=unavailable?'':displayImageUrl(world.thumbnailImageUrl||world.imageUrl||'','world'), platforms=unavailable?null:worldPlatforms(world), name=normalizeFractionGlyphs(unavailable?t('情報取得不可'):world.loadFailed?t('読み込み失敗'):world.name||t('ワールド情報を取得中…'));
+        const authorName=normalizeFractionGlyphs(unavailable||world.pending?world.id:world.authorName||t('作者不明'));
         const placeholder=unavailable?`<div class="thumb thumb-placeholder world-unavailable"><span class="world-unavailable-icon" aria-hidden="true">⌕</span><span>World Currently<br>Unavailable</span></div>`:'<div class="thumb thumb-placeholder"></div>';
         return `<article class="recent-world-card" data-world-id="${escapeHtml(world.id)}"><div class="thumb-wrap has-world-favorite"><a class="world-page-link" href="${escapeHtml(buildWorldUrl({worldId:world.id}))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t('ワールドページを開く'))}">${thumb?`<img class="thumb" data-image-src="${escapeHtml(thumb)}" alt="" loading="eager" decoding="async">`:placeholder}</a>${renderWorldFavoriteButton(world.id)}<span class="world-platforms" title="${escapeHtml(t('対応環境'))}">${escapeHtml(platforms?.length?platforms.join(' / '):t('対応環境不明'))}</span><button type="button" class="world-copy" data-copy-url="${escapeHtml(buildWorldUrl({worldId:world.id}))}" title="${escapeHtml(t('ワールドURLをコピー'))}" aria-label="${escapeHtml(t('ワールドURLをコピー'))}"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6" y="6" width="11" height="11" rx="1.5"/><path d="M13 6V3H3v10h3"/></svg></button></div>
-      <div class="recent-world-name"><span title="${escapeHtml(name)}">${escapeHtml(name)}</span></div><div class="recent-world-author"><span title="${escapeHtml(unavailable||world.pending?world.id:world.authorName||t('作者不明'))}">${escapeHtml(unavailable||world.pending?world.id:world.authorName||t('作者不明'))}</span></div></article>`;
+      <div class="recent-world-name"><span title="${escapeHtml(name)}">${escapeHtml(name)}</span></div><div class="recent-world-author"><span title="${escapeHtml(authorName)}">${escapeHtml(authorName)}</span></div></article>`;
       }).join('')}</div></section>`;
   }
 
@@ -155,10 +156,11 @@ export function createViews({
     ${group?`<div class="world-list-heading"><h2 title="${escapeHtml(group.label)}">${escapeHtml(group.label)}</h2><button type="button" data-avatar-edit title="${escapeHtml(t('リスト名を変更'))}" aria-label="${escapeHtml(t('リスト名を変更'))}"${state.favoriteMutationPending?' disabled':''}><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 13 9-9 3 3-9 9-4 1zM11 6l3 3"/></svg></button></div>`:''}${edit}
     <div class="recent-notice" role="status">${escapeHtml(notice)}</div><div class="recent-world-grid">${rows.map(avatar=>{
         const unavailable=avatarIsUnavailable(avatar);
-        const thumb=unavailable?'':displayImageUrl(avatar.thumbnailImageUrl||avatar.imageUrl||'','world'), platforms=unavailable?null:avatarPlatforms(avatar), name=unavailable?t('情報取得不可'):avatar.loadFailed?t('読み込み失敗'):avatar.name||t('アバター情報を取得中…');
+        const thumb=unavailable?'':displayImageUrl(avatar.thumbnailImageUrl||avatar.imageUrl||'','world'), platforms=unavailable?null:avatarPlatforms(avatar), name=normalizeFractionGlyphs(unavailable?t('情報取得不可'):avatar.loadFailed?t('読み込み失敗'):avatar.name||t('アバター情報を取得中…'));
+        const authorName=normalizeFractionGlyphs(unavailable||avatar.pending?avatar.id:avatar.authorName||t('作者不明'));
         const placeholder=unavailable?`<div class="thumb thumb-placeholder world-unavailable"><span class="world-unavailable-icon" aria-hidden="true">⌕</span><span>Avatar Currently<br>Unavailable</span></div>`:'<div class="thumb thumb-placeholder"></div>';
         return `<article class="recent-world-card" data-avatar-id="${escapeHtml(avatar.id)}"><div class="thumb-wrap has-world-favorite"><a class="world-page-link" href="${escapeHtml(buildAvatarUrl({avatarId:avatar.id}))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t('アバターページを開く'))}">${thumb?`<img class="thumb" data-image-src="${escapeHtml(thumb)}" alt="" loading="eager" decoding="async">`:placeholder}</a>${renderAvatarFavoriteButton(avatar.id)}<span class="world-platforms" title="${escapeHtml(t('対応環境'))}">${escapeHtml(platforms?.length?platforms.join(' / '):t('対応環境不明'))}</span><button type="button" class="world-copy" data-copy-url="${escapeHtml(buildAvatarUrl({avatarId:avatar.id}))}" title="${escapeHtml(t('アバターURLをコピー'))}" aria-label="${escapeHtml(t('アバターURLをコピー'))}"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6" y="6" width="11" height="11" rx="1.5"/><path d="M13 6V3H3v10h3"/></svg></button></div>
-      <div class="recent-world-name"><span title="${escapeHtml(name)}">${escapeHtml(name)}</span></div><div class="recent-world-author"><span title="${escapeHtml(unavailable||avatar.pending?avatar.id:avatar.authorName||t('作者不明'))}">${escapeHtml(unavailable||avatar.pending?avatar.id:avatar.authorName||t('作者不明'))}</span></div></article>`;
+      <div class="recent-world-name"><span title="${escapeHtml(name)}">${escapeHtml(name)}</span></div><div class="recent-world-author"><span title="${escapeHtml(authorName)}">${escapeHtml(authorName)}</span></div></article>`;
       }).join('')}</div></section>`;
   }
 
@@ -176,7 +178,7 @@ export function createViews({
     const permission = entry?.permission || classifyPermission(location);
     if (permission === PERMISSIONS.PRIVATE || location === 'private') return 'Private';
     const worldName = entry?.world?.name || entry?.instanceData?.world?.name || '';
-    if (worldName) return worldName;
+    if (worldName) return normalizeFractionGlyphs(worldName);
     if (entry?.instanceFetchFailed || entry?.worldFetchFailed) return t('情報取得不可');
     if (entry?.worldId && entry.worldId !== 'offline' && entry.worldId !== 'private') return t('ワールド情報を取得中…');
     return permissionLabel(permission);
@@ -260,7 +262,7 @@ export function createViews({
 
   function renderFriendLocationItem(friend) {
     if (!friend) return '';
-    const name = friend.displayName || friend.username || friend.id;
+    const name = normalizeFractionGlyphs(friend.displayName || friend.username || friend.id);
     const status = onlineStatusInfo(friend);
     const location = resolveFriendLocation(friend);
     const entry = reverseEntryForFriend(friend);
@@ -287,7 +289,7 @@ export function createViews({
       : framed;
 
     const worldName = locationLabel;
-    const groupName = entry?.groupName || entry?.instanceData?.group?.name || entry?.instanceData?.groupName || '';
+    const groupName = normalizeFractionGlyphs(entry?.groupName || entry?.instanceData?.group?.name || entry?.instanceData?.groupName || '');
     const launchUrl = entry && !isPrivate && !isWebsite ? buildInstanceLaunchUrl(entry) : '';
     const worldUrl = entry && !isPrivate && !isWebsite ? buildWorldUrl(entry) : '';
     const permissionClass = permissionBadgeClass(isOffline ? PERMISSIONS.OFFLINE : permission);
@@ -499,7 +501,7 @@ export function createViews({
     );
     const extraOwner = nonFriendOwnerForEntry(entry, ownerDisplayState(), friendMap());
     const renderUser = (user, ownerInfo=false) => {
-      const name = user.displayName || user.username || user.id;
+      const name = normalizeFractionGlyphs(user.displayName || user.username || user.id);
       const src = displayImageUrl(
         user.profilePicOverride
           || user.currentAvatarThumbnailImageUrl
@@ -513,7 +515,7 @@ export function createViews({
         ? `<img class="participant-avatar avatar-fallback" data-image-src="${escapeHtml(src)}" loading="lazy" decoding="async" alt="${escapeHtml(name)}">`
         : '<img class="participant-avatar participant-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="" decoding="async">';
       const framed=renderFramedAvatar(user,avatar);
-      const entryWorldName = entry.world?.name || entry.instanceData?.world?.name || '';
+      const entryWorldName = normalizeFractionGlyphs(entry.world?.name || entry.instanceData?.world?.name || '');
       const avatarLink = profileUrl
         ? lt`<button type="button" class="participant-profile-link" data-user-detail="${escapeHtml(user.id)}" data-user-name="${escapeHtml(name)}" data-user-icon="${escapeHtml(src)}" data-user-location="${escapeHtml(entryWorldName)}" title="${escapeHtml(t('ユーザー詳細'))}" aria-label="${escapeHtml(name)}">${framed}</button>`
         : framed;
@@ -558,7 +560,7 @@ export function createViews({
       <div class="private-label">Private</div>
       <div class="private-users">
         ${visibleFriends.map((friend) => {
-            const name = friend.displayName || friend.username || friend.id;
+            const name = normalizeFractionGlyphs(friend.displayName || friend.username || friend.id);
             const src = friendAvatarUrl(friend);
             const profileUrl = CONFIG.DEBUG_MODE ? '' : buildUserProfileUrl(friend.id);
             const privateAvatar = src
@@ -594,10 +596,10 @@ export function createViews({
   function renderInstanceCard(entry, { preview = false } = {}) {
     if (entry.permission === PERMISSIONS.PRIVATE) return renderPrivateInstance(entry, { showAll: preview });
 
-    const worldName = entry.world?.name
+    const worldName = normalizeFractionGlyphs(entry.world?.name
       || entry.instanceData?.world?.name
       || entry.worldId
-      || 'World information unavailable';
+      || 'World information unavailable');
     const thumb = displayImageUrl(
       entry.world?.thumbnailImageUrl
         || entry.instanceData?.world?.thumbnailImageUrl
@@ -606,10 +608,10 @@ export function createViews({
     );
     const worldUrl = entry.debug ? '' : buildWorldUrl(entry);
     const launchUrl = entry.debug ? '' : buildInstanceLaunchUrl(entry);
-    const groupName = entry.groupName
+    const groupName = normalizeFractionGlyphs(entry.groupName
       || entry.instanceData?.group?.name
       || entry.instanceData?.groupName
-      || (entry.groupId ? t('グループ名取得中…') : '');
+      || (entry.groupId ? t('グループ名取得中…') : ''));
     const userCount = effectiveInstanceUserCount(entry, friendMap());
     const capacity = entry.world?.capacity ?? entry.capacity ?? entry.world?.hardCapacity;
     const allFriends = uniqueUsers(entry.friends);
