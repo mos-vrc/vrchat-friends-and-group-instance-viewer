@@ -19,9 +19,19 @@ export function patchElement(current, next) {
   }
   if (current.nodeType !== 1) { current.nodeValue = next.nodeValue; return current; }
   const managedImage = current.nodeName === 'IMG' && next.hasAttribute('data-image-src');
-  const runtimeAttribute = name => managedImage && ['src', 'data-image-state'].includes(name);
+  // Icon frames: FrameAnimations owns data-image-src at runtime (base when
+  // off-screen, mainAnimation when visible). While the frame itself is
+  // unchanged a re-render must not flip it back to the template's base
+  // URL — the flip makes ImageController strip and reload the image, so
+  // every visible frame blinked on each data-arrival wave.
+  const frameImage = managedImage && current.classList.contains('avatar-icon-frame')
+    && next.classList.contains('avatar-icon-frame')
+    && current.getAttribute('data-frame-base') === next.getAttribute('data-frame-base')
+    && current.getAttribute('data-frame-main') === next.getAttribute('data-frame-main');
+  const runtimeAttribute = name => managedImage && (['src', 'data-image-state'].includes(name)
+    || (frameImage && name === 'data-image-src'));
   for (const attr of [...current.attributes]) if (!runtimeAttribute(attr.name) && !next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
-  for (const attr of [...next.attributes]) if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+  for (const attr of [...next.attributes]) if (!runtimeAttribute(attr.name) && current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
   patchChildren(current, next);
   return current;
 }
