@@ -8,9 +8,9 @@ Chromeの既存VRChatログインセッションを使います。ユーザー�
 
 通常APIは`https://vrchat.com/api/1/`に限定します。`native-session.js`と`session.js`がHTTPS、ホスト、標準ポート、パスを検証し、URL内の資格情報を拒否します。表示タブ自身がAPIを取得します。任意のヘッダーを転送しません。互換用のWorker経路も自身の拡張機能からの要求だけを受け付けます。APIのリダイレクトは拒否します。
 
-画像は`vrchat.com`、`api.vrchat.cloud`、`files.vrchat.cloud`、`assets.vrchat.com`（バッジ画像）に限定します。画像配信のリダイレクトはCSPと最終URLを検証します。前二者はChromeのCookie処理を使用し、files.vrchat.cloudとassets.vrchat.comは`credentials: omit`です。`blob:`は取得済み画像の表示に使用します。
+画像の取得（フェッチ）は`vrchat.com`、`api.vrchat.cloud`、`files.vrchat.cloud`に限定します。画像配信のリダイレクトはCSPと最終URLを検証します。前二者はChromeのCookie処理を使用し、files.vrchat.cloudは`credentials: omit`です。`blob:`は取得済み画像の表示に使用します。
 
-`assets.vrchat.com`は必須のHost permissionではなく、任意権限（optional host permission）です。バッジ画像のあるユーザー詳細を開いたときに限り、Chrome標準の許可ダイアログで利用者の承認を求めます（求めるのはページを開いている間1回まで）。承認がない間はバッジ画像を取得せず、バッジ名の文字表示で代替します。必須権限にしないのは、更新で必須のHost permissionが増えるとChromeが全利用者の拡張機能を再承認まで無効化してしまうためです（v2.0.1.6で実際に発生）。
+`assets.vrchat.com`（バッジ画像）については、必須・任意を問わずHost permissionを持ちません。バッジ画像は拡張機能が取得するのではなく、通常の`<img>`でブラウザ標準の画像表示として読み込むため、権限自体が不要です。v2.0.1.6で必須権限として追加したところ更新した全利用者の拡張機能が再承認まで無効化され、v2.0.1.7で任意権限にしても許可ダイアログ自体が利用者の不信感につながると判断したため、v2.0.1.8で権限を使わない表示方式に切り替えました。読み込みに失敗したバッジは、バッジ名の文字表示に切り替わります。
 
 開発者サーバーへのユーザーデータ送信、アクセス解析、外部テレメトリ、広告SDKはありません。
 

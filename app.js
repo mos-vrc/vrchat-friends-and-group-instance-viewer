@@ -5,8 +5,7 @@ import { NotificationImageSaver } from "./notification-image-saver.js";
 import { notificationPanelMaxHeight } from "./notification-layout.js";
 import { IconFrameCatalog, FrameAnimations, framedAvatar } from "./icon-frames.js";
 import { ProfileEffectCatalog } from "./profile-effects.js";
-import { AssetsPermissionGate, gateAssetsUrl, isAssetsHostUrl } from "./asset-permission.js";
-import { renderUserDetail, trustRankLabel, profileLanguageNames, safeBioLink } from "./user-detail.js";
+import { renderUserDetail, trustRankLabel, profileLanguageNames, safeBioLink, badgeArtworkUrl } from "./user-detail.js";
 import { NotificationLocal, canPinNotification, MEMO_MAX_LENGTH } from "./notification-local.js";
 import { elapsedUpdateLabel } from "./update-time.js";
 import { renderNotificationList } from "./notification-view.js";
@@ -94,7 +93,6 @@ const uiStorage = new JsonStorage();
 const notificationLocal=new NotificationLocal(uiStorage,{onChange:()=>renderNotificationPanel()});
 const iconFrames=new IconFrameCatalog();
 const profileEffects=new ProfileEffectCatalog();
-const assetsPermission=new AssetsPermissionGate();
 let userDetailState=null;
 let userDetailNoteComposing=false;
 const mutualCountsCache=new Map();
@@ -1404,7 +1402,6 @@ function openUserDetail(userId,seed={}){
     mutuals:null,mutualsFailed:false,
     noteEditing:false,noteSaving:false,noteUnknown:false,noteError:'',noteDraft:''};
   renderUserDetailPopup(true);
-  void assetsPermission.check();
   void loadUserDetail();
 }
 
@@ -1413,24 +1410,6 @@ function closeUserDetailPopup(){
   userDetailState=null;
   const panel=elements.userDetailPopup;
   if(panel){panel.classList.add('hidden');patchMarkup(panel,'');}
-}
-
-// Badge artwork lives on the asset CDN, an optional host permission
-// (see asset-permission.js). When a hover carrying badge images opens
-// without the grant, ask for it from this click-initiated flow — at
-// most once per page session; the render blanks asset URLs until the
-// grant exists, so nothing is fetched and badges stay text chips. A
-// grant that already exists (including one carried over from when the
-// host was a required permission) only needs the re-render.
-async function ensureAssetsPermissionForHover(view,current){
-  const granted=await assetsPermission.check();
-  if(!current())return;
-  if(granted){renderUserDetailPopup();return;}
-  const badges=Array.isArray(view.profile?.badges)?view.profile.badges:[];
-  const hasBadgeImages=badges.some(badge=>isAssetsHostUrl(badge?.imageUrl||badge?.iconUrl||badge?.badgeImageUrl||''));
-  if(!hasBadgeImages)return;
-  await assetsPermission.requestOnce();
-  if(current())renderUserDetailPopup();
 }
 
 async function loadUserDetail(){
@@ -1442,8 +1421,7 @@ async function loadUserDetail(){
   const landed=(apply)=>{if(current()){apply();renderUserDetailPopup();}};
   const tasks=[
     repo.api.fetchUserProfile(id).then(
-      profile=>{landed(()=>{view.profile=profile&&typeof profile==='object'?profile:null;if(!view.profile)view.profileFailed=true;});
-        if(current())void ensureAssetsPermissionForHover(view,current);},
+      profile=>{landed(()=>{view.profile=profile&&typeof profile==='object'?profile:null;if(!view.profile)view.profileFailed=true;});},
       ()=>landed(()=>{view.profileFailed=true;})),
     repo.api.fetchUserProfilePrivate(id).then(
       priv=>landed(()=>{view.priv=priv&&typeof priv==='object'?priv:null;if(!view.priv)view.privFailed=true;}),
@@ -1464,8 +1442,7 @@ function renderUserDetailPopup(force=false){
   const profile=view.profile,priv=view.priv;
   const friend=state.friendIndex.get(view.userId)||cachedOfflineProfile(view.userId);
   const displayName=profile?.displayName||friend?.displayName||view.seed.name||view.userId;
-  const assetsGranted=assetsPermission.grantedSync();
-  const iconUrl=gateAssetsUrl(profile?.iconUrl||friend?.iconUrl||friend?.userIcon||view.seed.icon||'',assetsGranted);
+  const iconUrl=profile?.iconUrl||friend?.iconUrl||friend?.userIcon||view.seed.icon||'';
   const avatarImg=iconUrl
     ?`<img class="user-detail-avatar avatar-fallback" data-image-src="${escapeHtml(displayImageUrl(iconUrl))}" alt="" decoding="async">`
     :'<img class="user-detail-avatar user-detail-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="" decoding="async">';
@@ -1492,11 +1469,16 @@ function renderUserDetailPopup(force=false){
   }
   const group=profile?.representedGroup;
   const groupChip=group&&typeof group==='object'&&(group.name||group.displayName)
-    ?{name:group.name||group.displayName,iconUrl:group.iconUrl?displayImageUrl(gateAssetsUrl(group.iconUrl,assetsGranted)):'',groupUrl:/^grp_[0-9a-f-]+$/i.test(group.id||'')?`https://vrchat.com/home/group/${encodeURIComponent(group.id)}`:''}:null;
+    ?{name:group.name||group.displayName,iconUrl:group.iconUrl?displayImageUrl(group.iconUrl):'',groupUrl:/^grp_[0-9a-f-]+$/i.test(group.id||'')?`https://vrchat.com/home/group/${encodeURIComponent(group.id)}`:''}:null;
+  // Badge artwork bypasses the image pool on purpose: it renders as a
+  // plain <img> straight from VRChat's asset CDN, so no host
+  // permission (required or optional) is involved at all. Only the
+  // verified artwork host passes badgeArtworkUrl; anything else, and
+  // any image that fails to load, falls back to the text chip.
   const badges=(Array.isArray(profile?.badges)?profile.badges:[])
     .map(badge=>({name:badge?.name||badge?.badgeName||badge?.description||'',imageUrl:badge?.imageUrl||badge?.iconUrl||badge?.badgeImageUrl||''}))
     .filter(badge=>badge.name||badge.imageUrl)
-    .map(badge=>({name:badge.name,imageUrl:badge.imageUrl?displayImageUrl(gateAssetsUrl(badge.imageUrl,assetsGranted)):''}));
+    .map(badge=>({name:badge.name,imageUrl:badgeArtworkUrl(badge.imageUrl)}));
   const isFriend=priv?priv.isFriend===true:false;
   patchMarkup(panel,renderUserDetail({
     profileUrl:buildUserProfileUrl(view.userId),
@@ -1506,7 +1488,7 @@ function renderUserDetailPopup(force=false){
     statusClass:status.className,
     statusLabel:status.label,
     statusDescription:typeof priv?.statusDescription==='string'&&priv.statusDescription?priv.statusDescription:(friend?.statusDescription||''),
-    bannerUrl:profile?.bannerUrl?displayImageUrl(gateAssetsUrl(profile.bannerUrl,assetsGranted),'world'):'',
+    bannerUrl:profile?.bannerUrl?displayImageUrl(profile.bannerUrl,'world'):'',
     avatarHtml,
     groupChip,
     mutuals:view.mutuals,
@@ -1518,7 +1500,7 @@ function renderUserDetailPopup(force=false){
     locationText,
     lastActiveText,
     profileFailed:view.profileFailed,
-    effectUrl:gateAssetsUrl(userDetailEffectUrl(profile),assetsGranted),
+    effectUrl:userDetailEffectUrl(profile),
     note:isFriend?{
       editing:view.noteEditing,saving:view.noteSaving,unknown:view.noteUnknown,error:view.noteError,
       value:typeof priv.note==='string'?priv.note:'',draft:view.noteDraft,maxLength:CONFIG.USER_NOTE_MAX_LENGTH,
@@ -4068,6 +4050,19 @@ elements.userDetailPopup?.addEventListener('compositionend', (event) => {
   userDetailNoteComposing = false;
   if (userDetailState) userDetailState.noteDraft = event.target.value;
 });
+// Badge artwork is a plain <img> (no image pool, no permission), so a
+// failed load is handled here: swap the image for the text chip that
+// carries the same badge name. Error events do not bubble, hence the
+// capture phase — the same pattern as the avatar fallback in
+// images.js.
+elements.userDetailPopup?.addEventListener('error', (event) => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.classList.contains('user-detail-badge')) return;
+  const chip = document.createElement('span');
+  chip.className = 'user-detail-badge-name';
+  chip.textContent = image.alt || '';
+  image.replaceWith(chip);
+}, true);
 document.addEventListener('click', (event) => {
   if (!userDetailState) return;
   // composedPath, not closest: a click inside the popup can re-render

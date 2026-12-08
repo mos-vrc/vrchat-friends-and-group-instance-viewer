@@ -36,9 +36,11 @@ const ALLOWED_IMAGE_HOSTS = Object.freeze(new Set([
   'vrchat.com',
   'api.vrchat.cloud',
   'files.vrchat.cloud',
-  // Official badge artwork (badgeImageUrl in /profile) is served from
-  // VRChat's asset CDN; without it every badge fell back to text.
-  'assets.vrchat.com',
+  // assets.vrchat.com (badge artwork) is deliberately NOT here: the
+  // pool fetches through this list, and fetching that host from the
+  // extension page would need a host permission. Badges render as
+  // plain <img> elements instead (see badgeArtworkUrl in
+  // user-detail.js), which needs no permission at all.
 ]));
 
 /**

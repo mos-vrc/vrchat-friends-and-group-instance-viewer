@@ -16,9 +16,6 @@
     "https://api.vrchat.cloud/*",
     "https://files.vrchat.cloud/*"
   ],
-  "optional_host_permissions": [
-    "https://assets.vrchat.com/*"
-  ],
   "icons": {
     "16": "icon-16.png",
     "32": "icon-32.png",
@@ -33,7 +30,7 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https://vrchat.com https://api.vrchat.cloud https://files.vrchat.cloud https://assets.vrchat.com; connect-src https://vrchat.com https://api.vrchat.cloud https://files.vrchat.cloud https://assets.vrchat.com; font-src 'self'; object-src 'none'; base-uri 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https://vrchat.com https://api.vrchat.cloud https://files.vrchat.cloud https://assets.vrchat.com; connect-src https://vrchat.com https://api.vrchat.cloud https://files.vrchat.cloud; font-src 'self'; object-src 'none'; base-uri 'none'"
   },
   "version_name": "2.0.1.7",
   "default_locale": "en"

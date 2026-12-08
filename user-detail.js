@@ -78,6 +78,25 @@ export function bioLinkLabel(url) {
   } catch { return url; }
 }
 
+// Badge artwork (badgeImageUrl in /profile) is served from VRChat's
+// asset CDN. It renders as a plain <img> with the URL as the direct
+// src: no fetch, no image pool, and no host permission of any kind —
+// Chrome needs no permission to display an image, only to fetch one
+// from an extension page, and the v2.0.1.6/v2.0.1.7 permission routes
+// (required, then optional-with-prompt) both risked making users
+// distrust the add-on, which the user ruled out (2026-12-08). Only
+// the verified artwork host over https is accepted; anything else
+// falls back to the text chip, as does an image that fails to load
+// (app.js swaps the <img> for the chip on error).
+const BADGE_ARTWORK_HOSTNAME = 'assets.vrchat.com';
+export function badgeArtworkUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  try {
+    const url = new URL(rawUrl.trim());
+    return url.protocol === 'https:' && url.hostname.toLowerCase() === BADGE_ARTWORK_HOSTNAME ? url.href : '';
+  } catch { return ''; }
+}
+
 function renderNoteSection(note) {
   if (!note) return '';
   if (!note.editing) {
@@ -132,7 +151,7 @@ export function renderUserDetail(view) {
     : '';
   const badges = view.badges?.length
     ? `<div class="user-detail-block"><h4>${escapeHtml(t('バッジ'))}</h4><div class="user-detail-badges">${view.badges.map(badge => badge.imageUrl
-        ? `<img class="user-detail-badge" data-image-src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" title="${escapeHtml(badge.name)}" decoding="async">`
+        ? `<img class="user-detail-badge" src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}" title="${escapeHtml(badge.name)}" decoding="async">`
         : `<span class="user-detail-badge-name">${escapeHtml(badge.name)}</span>`).join('')}</div></div>`
     : '';
   return `<section class="user-detail" aria-label="${escapeHtml(t('ユーザー詳細'))}">
