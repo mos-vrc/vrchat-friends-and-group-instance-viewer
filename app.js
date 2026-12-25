@@ -62,7 +62,6 @@ const elements = {
   showAvatarView: document.getElementById('showAvatarView'),
   showCalendarView: document.getElementById('showCalendarView'),
   showNotifications: document.getElementById('showNotifications'),
-  liveConnection: document.getElementById('liveConnection'),
   settingsButton: document.getElementById('settingsButton'),
   settingsPanel: document.getElementById('settingsPanel'),
   settingsMore: document.getElementById('settingsMore'),
@@ -3965,10 +3964,25 @@ elements.friendSort?.addEventListener('change', () => {
 });
 
 elements.autoRefresh?.addEventListener('change', () => {
+  if (elements.autoRefresh.value === 'live') {
+    // ライブ更新 supersedes interval polling while it is selected:
+    // minutes stays 0, so scheduleAutoRefresh leaves no timer behind.
+    state.liveConnection = true;
+    state.autoRefreshMinutes = 0;
+    persistUiPreferences();
+    scheduleAutoRefresh();
+    startPipeline();
+    return;
+  }
   const minutes = Number(elements.autoRefresh.value);
   state.autoRefreshMinutes = [5, 10, 30].includes(minutes) ? minutes : 0;
+  const wasLive = state.liveConnection;
+  state.liveConnection = false;
   persistUiPreferences();
   scheduleAutoRefresh();
+  // Leaving ライブ更新 closes the socket and drops the token from
+  // memory immediately (PipelineClient.close).
+  if (wasLive) stopPipeline();
 });
 
 elements.settingsMore?.addEventListener('click',()=>{
@@ -4038,13 +4052,6 @@ elements.showNonFriendOwners?.addEventListener('change', () => {
   if (state.friendPreview.location) renderFriendInstancePreview(getCurrentInstanceEntry(state.friendPreview.location));
 });
 elements.showFloatingMemo?.addEventListener('change',()=>{state.showFloatingMemo=elements.showFloatingMemo.checked;persistUiPreferences();floatingMemo.sync();resumeAutoRefresh();});
-elements.liveConnection?.addEventListener('change', () => {
-  state.liveConnection = elements.liveConnection.checked;
-  persistUiPreferences();
-  // OFF closes the socket and drops the token from memory immediately
-  // (PipelineClient.close); ON reconnects for the current account.
-  if (state.liveConnection) startPipeline(); else stopPipeline();
-});
 for (const [element, key] of [[elements.showWorldView, 'showWorldView'], [elements.showAvatarView, 'showAvatarView'], [elements.showCalendarView, 'showCalendarView'], [elements.showNotifications, 'showNotifications']]) {
   element?.addEventListener('change', () => { state[key] = element.checked; persistUiPreferences(); applyFeatureVisibility(); });
 }

@@ -42,7 +42,6 @@ export function createSettings({
       friendSort: state.friendSort,
       offlineSort: state.offlineSort,
       showIconFrames: state.showIconFrames,
-      liveConnection: state.liveConnection,
       showNonFriendOwners: state.showNonFriendOwners,
       showFloatingMemo: state.showFloatingMemo,
       showWorldView: state.showWorldView,
@@ -50,7 +49,10 @@ export function createSettings({
       showCalendarView: state.showCalendarView,
       showNotifications: state.showNotifications,
       theme: state.theme,
-      autoRefreshMinutes: state.autoRefreshMinutes,
+      // ライブ更新 is stored as 'live' in the same key as the interval
+      // minutes, so the single 自動更新 select round-trips through one
+      // preference value.
+      autoRefreshMinutes: state.liveConnection ? 'live' : state.autoRefreshMinutes,
       sidebarWidths: sidebarResizer.preferences(),
       sidebarMode: state.sidebarMode,
       sidebarFooterExpanded: state.sidebarFooterExpanded,
@@ -115,9 +117,21 @@ export function createSettings({
     state.theme = ['light', 'sand', 'mist', 'ash', 'dark-blue', 'dark'].includes(prefs.theme)
       ? prefs.theme
       : 'ash';
-    state.autoRefreshMinutes = [5, 10, 30].includes(Number(prefs.autoRefreshMinutes))
+    // 自動更新 is a single select: なし / ライブ更新 / 5分 / 10分 / 30分.
+    // The stored autoRefreshMinutes holds the interval in minutes, or
+    // 'live' for ライブ更新 (which supersedes interval polling while
+    // selected). Unreleased dev builds stored a separate liveConnection
+    // boolean instead; honour it when present so those profiles keep
+    // the mode they picked (a stored interval wins, as the select is
+    // now the single control). With neither key stored (fresh install)
+    // the default is ライブ更新.
+    const storedInterval = [5, 10, 30].includes(Number(prefs.autoRefreshMinutes))
       ? Number(prefs.autoRefreshMinutes)
       : 0;
+    state.liveConnection = prefs.autoRefreshMinutes === 'live'
+      || (storedInterval === 0 && prefs.liveConnection === true)
+      || (!('autoRefreshMinutes' in prefs) && !('liveConnection' in prefs));
+    state.autoRefreshMinutes = state.liveConnection ? 0 : storedInterval;
     state.sidebarMode = ['normal', 'location', 'hidden'].includes(prefs.sidebarMode)
       ? prefs.sidebarMode
       : prefs.sidebarCollapsed === true
@@ -127,8 +141,6 @@ export function createSettings({
     state.offlineSort = ['name', 'recent', 'oldest'].includes(prefs.offlineSort) ? prefs.offlineSort : 'name';
     if (elements.offlineSort) elements.offlineSort.value = state.offlineSort;
     state.showIconFrames=prefs.showIconFrames===true;elements.showIconFrames.checked=state.showIconFrames;
-    state.liveConnection = prefs.liveConnection !== false;
-    if (elements.liveConnection) elements.liveConnection.checked = state.liveConnection;
     state.showFloatingMemo = prefs.showFloatingMemo !== false;
     if(elements.showFloatingMemo)elements.showFloatingMemo.checked=state.showFloatingMemo;
     state.showWorldView = prefs.showWorldView !== false;
@@ -147,7 +159,7 @@ export function createSettings({
     applySidebarMode();
     if (elements.friendSort) elements.friendSort.value = state.friendSort;
     if (elements.instanceDisplay) elements.instanceDisplay.value = state.instanceDisplay;
-    if (elements.autoRefresh) elements.autoRefresh.value = String(state.autoRefreshMinutes);
+    if (elements.autoRefresh) elements.autoRefresh.value = state.liveConnection ? 'live' : String(state.autoRefreshMinutes);
     if (elements.friendFilter) {
       const requestedFilter = ['all', 'favorite', 'joinable'].includes(prefs.friendFilter)
         || (typeof prefs.friendFilter === 'string' && prefs.friendFilter.startsWith('favorite-group:'))
