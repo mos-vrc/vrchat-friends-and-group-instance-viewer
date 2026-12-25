@@ -154,20 +154,37 @@ export function createWebLockManager(name = 'vrc-dashboard-addon-pipeline') {
   if (!locks || typeof locks.request !== 'function') return null;
   return {
     async tryAcquire() {
-      let release;
-      const gate = new Promise((resolve) => { release = resolve; });
-      let held = false;
+      let releaseGate;
+      const gate = new Promise((resolve) => { releaseGate = resolve; });
+      let markStarted;
+      const started = new Promise((resolve) => { markStarted = resolve; });
+      let granted = false;
       const request = locks.request(name, { ifAvailable: true }, async (lock) => {
-        if (!lock) return;
-        held = true;
+        if (!lock) {
+          markStarted();
+          return;
+        }
+        granted = true;
+        markStarted();
         await gate;
       });
-      request.catch(() => {});
-      // The callback for an available lock runs as a queued task; yield
-      // one macrotask so `held` is settled before deciding.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!held) return null;
-      return () => { release(); };
+      // The request promise settles only after the callback returns,
+      // which for a held lock is the page session, so it is never
+      // awaited; a rejection still unblocks the wait below.
+      Promise.resolve(request).catch(() => { markStarted(); });
+      // Wait for the callback to START instead of racing a timer: on a
+      // busy page the callback can arrive several tasks late, and a
+      // timer race would both miss the grant and leak the lock to a
+      // callback nobody can release any more (the client then degrades
+      // for the whole page session without ever connecting).
+      await started;
+      if (!granted) return null;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        releaseGate();
+      };
     },
   };
 }
