@@ -31,6 +31,7 @@ import { CONFIG, PERMISSIONS, SORTS, TABS } from "./config.js";
 import { captureStableView, restoreStableView } from "./view-position.js";
 import { JsonStorage } from "./storage.js";
 import { DataRepository, VrchatApiClient } from "./api.js";
+import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager } from "./pipeline.js";
 import { InstanceHydrationController } from "./hydration.js";
 import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, resolveFriendLocation, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
 
@@ -61,6 +62,7 @@ const elements = {
   showAvatarView: document.getElementById('showAvatarView'),
   showCalendarView: document.getElementById('showCalendarView'),
   showNotifications: document.getElementById('showNotifications'),
+  liveConnection: document.getElementById('liveConnection'),
   settingsButton: document.getElementById('settingsButton'),
   settingsPanel: document.getElementById('settingsPanel'),
   settingsMore: document.getElementById('settingsMore'),
@@ -150,6 +152,7 @@ const state = {
   showAvatarView: true,
   showCalendarView: true,
   showNotifications: true,
+  liveConnection: true,
   displayLimits: new Map(),
   theme: 'ash',
   autoRefreshMinutes: 0,
@@ -3148,6 +3151,149 @@ function startPendingGroupRefresh() {
   });
 }
 
+// Rebuild the instance entries from the current friend snapshot and the
+// cached Group instance summaries, preserving details already fetched
+// for surviving entries (the same merge refreshGroupDataInBackground
+// applies after its own rebuild).
+function rebuildInstancesFromCurrentData() {
+  if (!state.user) return;
+  const groupInstances = repository.getCachedGroupInstances(state.user.id);
+  const previous = new Map(state.instances.map(entry => [entry.location, entry]));
+  const built = buildLocations(
+    createFriendLocationMap(state.friends),
+    groupInstances,
+    locationCacheReader,
+  );
+  state.instances = built.map(entry => {
+    const old = previous.get(entry.location);
+    if (!old) return entry;
+    if (old.instanceData && old.instanceDetailsLoaded !== false) mergeInstanceData(entry, old.instanceData);
+    return { ...entry, world: old.world || entry.world,
+      ownerUser: old.ownerUser, ownerUserLoaded: old.ownerUserLoaded,
+      instanceFetchFailed: old.instanceFetchFailed, worldFetchFailed: old.worldFetchFailed,
+      groupName: old.groupName || entry.groupName };
+  });
+}
+
+// Live pipeline: one WebSocket per browser (Web Lock), owned by this
+// page and bound to the current load generation + repository. Events
+// update the current in-memory state only; nothing is logged or kept
+// as history. Any failure degrades silently to the fetch-only
+// behaviour (see pipeline.js). The token lives inside the client
+// instance's memory and nowhere else.
+let pipeline = null;
+let pipelineSession = null;
+let pipelineNotificationTimer = null;
+let liveFlushTimer = null;
+let liveFlushPending = false;
+
+function stopPipeline() {
+  if (pipelineNotificationTimer) { clearTimeout(pipelineNotificationTimer); pipelineNotificationTimer = null; }
+  if (liveFlushTimer) { clearTimeout(liveFlushTimer); liveFlushTimer = null; }
+  liveFlushPending = false;
+  pipelineSession = null;
+  if (pipeline) { pipeline.close(); pipeline = null; }
+}
+
+function startPipeline() {
+  stopPipeline();
+  if (!state.liveConnection || !state.user || CONFIG.DEBUG_MODE) return;
+  const dataRepository = repository;
+  const session = { generation: state.loadGeneration, dataRepository };
+  const client = new PipelineClient({
+    fetchToken: () => dataRepository.api.fetchAuthToken(),
+    lockManager: createWebLockManager(),
+    onEvent: (type, content) => handlePipelineEvent(session, type, content),
+    onOpen: () => { void refreshFriendsAfterPipelineOpen(session); },
+  });
+  pipeline = client;
+  pipelineSession = session;
+  client.connect();
+}
+
+function pipelineSessionIsCurrent(session) {
+  return Boolean(pipelineSession) && session === pipelineSession
+    && session.generation === state.loadGeneration
+    && session.dataRepository === repository
+    && !session.dataRepository.disposed;
+}
+
+function handlePipelineEvent(session, type, content) {
+  if (!pipelineSessionIsCurrent(session)) return;
+  if (isPipelineNotificationEvent(type)) { scheduleNotificationReload(); return; }
+  const result = applyPipelineFriendEvent({
+    onlineFriends: state.onlineFriends,
+    offlineFriendIds: Array.isArray(state.user?.offlineFriends) ? state.user.offlineFriends : [],
+  }, type, content);
+  if (!result.changed) return;
+  state.onlineFriends = result.onlineFriends;
+  if (state.user && Array.isArray(state.user.offlineFriends)) state.user.offlineFriends = result.offlineFriendIds;
+  if (result.user && result.kind !== 'delete') {
+    // Keep the profile cache in step: for a friend who just went
+    // offline this is also what lets the Offline section render the
+    // row without an extra fetch.
+    try { session.dataRepository.cacheFriendProfiles([result.user]); } catch {}
+  }
+  if (result.kind === 'delete') state.offlineProfiles.delete(result.userId);
+  scheduleLiveRender();
+}
+
+// Events during a burst coalesce into one rebuild + render. While the
+// tab is hidden the state still updates, but the render waits for the
+// tab to become visible again.
+function scheduleLiveRender() {
+  liveFlushPending = true;
+  if (liveFlushTimer) return;
+  liveFlushTimer = setTimeout(flushLiveRender, 50);
+}
+
+function flushLiveRender() {
+  liveFlushTimer = null;
+  if (!liveFlushPending) return;
+  if (document.hidden) { liveFlushTimer = setTimeout(flushLiveRender, 1000); return; }
+  liveFlushPending = false;
+  if (!state.user || state.loading) return;
+  rebuildDisplayedFriends();
+  rebuildInstancesFromCurrentData();
+  render({ resetScroll: false });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && liveFlushPending && !liveFlushTimer) flushLiveRender();
+});
+
+// Events missed while the socket was down are never replayed, so a
+// (re)connect re-reads the friend list once and rebuilds from it — the
+// same snapshot the official home page works from.
+async function refreshFriendsAfterPipelineOpen(session) {
+  if (!pipelineSessionIsCurrent(session)) return;
+  if (state.loading || !state.user) return;
+  try {
+    const friends = await session.dataRepository.fetchFriends();
+    if (!pipelineSessionIsCurrent(session)) return;
+    state.onlineFriends = normalizeFriends(friends);
+    state.lastLoadedAt = session.dataRepository.primaryDataUpdatedAt || Date.now();
+    state.dataFromCache = Boolean(session.dataRepository.usedStaleFallback);
+    rebuildDisplayedFriends();
+    rebuildInstancesFromCurrentData();
+    render({ resetScroll: false });
+    updateLoadedAtLabel();
+  } catch (error) {
+    if (!pipelineSessionIsCurrent(session) || error?.name === 'AbortError') return;
+    if (error?.status === 401) { handleSessionExpired(); return; }
+    diagnosticLog.record('friends', error);
+  }
+}
+
+function scheduleNotificationReload() {
+  if (!state.showNotifications || !notifications || pipelineNotificationTimer) return;
+  pipelineNotificationTimer = setTimeout(() => {
+    pipelineNotificationTimer = null;
+    if (!notifications || state.loading) return;
+    void loadNotifications(true);
+  }, 1500);
+}
+
 const hydrationController = new InstanceHydrationController({
   root: elements.list,
   getEntries: () => state.instances,
@@ -3564,12 +3710,14 @@ function clearDisplayedData() {
 }
 
 function handleAccountChanged() {
+  stopPipeline();
   state.loadGeneration++; repository.dispose(); state.loading=false;
   clearDisplayedData(); updateReloadButton();
   setStatus(t('アカウントが変わりました。更新して最新情報を取得してください。'),true);
 }
 
 function handleSessionExpired() {
+  stopPipeline();
   hideActionToast();
   diagnosticLog.clear();
   state.loadGeneration += 1;
@@ -3593,6 +3741,7 @@ async function load({ reason = 'initial', preserveToast = false } = {}) {
   state.favoriteGroupEditor = null;
   actionToast.setUndoBusy(true);
   state.offlineLoadToken += 1;
+  stopPipeline();
   repository.dispose();
   repository = new DataRepository(new VrchatApiClient(CONFIG.API_BASE,{onAccountChanged:handleAccountChanged}), uiStorage);
   const dataRepository = repository;
@@ -3696,6 +3845,7 @@ async function load({ reason = 'initial', preserveToast = false } = {}) {
     // a timer, and World management does not start unrelated Group traffic.
     pendingGroupRefresh = {userId: user.id, dataRepository, generation};
     startPendingGroupRefresh();
+    startPipeline();
   } catch (error) {
     if (!current() || error?.name === 'AbortError') return;
     if (error?.status === 401) handleSessionExpired();
@@ -3888,6 +4038,13 @@ elements.showNonFriendOwners?.addEventListener('change', () => {
   if (state.friendPreview.location) renderFriendInstancePreview(getCurrentInstanceEntry(state.friendPreview.location));
 });
 elements.showFloatingMemo?.addEventListener('change',()=>{state.showFloatingMemo=elements.showFloatingMemo.checked;persistUiPreferences();floatingMemo.sync();resumeAutoRefresh();});
+elements.liveConnection?.addEventListener('change', () => {
+  state.liveConnection = elements.liveConnection.checked;
+  persistUiPreferences();
+  // OFF closes the socket and drops the token from memory immediately
+  // (PipelineClient.close); ON reconnects for the current account.
+  if (state.liveConnection) startPipeline(); else stopPipeline();
+});
 for (const [element, key] of [[elements.showWorldView, 'showWorldView'], [elements.showAvatarView, 'showAvatarView'], [elements.showCalendarView, 'showCalendarView'], [elements.showNotifications, 'showNotifications']]) {
   element?.addEventListener('change', () => { state[key] = element.checked; persistUiPreferences(); applyFeatureVisibility(); });
 }

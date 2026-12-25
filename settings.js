@@ -42,6 +42,7 @@ export function createSettings({
       friendSort: state.friendSort,
       offlineSort: state.offlineSort,
       showIconFrames: state.showIconFrames,
+      liveConnection: state.liveConnection,
       showNonFriendOwners: state.showNonFriendOwners,
       showFloatingMemo: state.showFloatingMemo,
       showWorldView: state.showWorldView,
@@ -126,6 +127,8 @@ export function createSettings({
     state.offlineSort = ['name', 'recent', 'oldest'].includes(prefs.offlineSort) ? prefs.offlineSort : 'name';
     if (elements.offlineSort) elements.offlineSort.value = state.offlineSort;
     state.showIconFrames=prefs.showIconFrames===true;elements.showIconFrames.checked=state.showIconFrames;
+    state.liveConnection = prefs.liveConnection !== false;
+    if (elements.liveConnection) elements.liveConnection.checked = state.liveConnection;
     state.showFloatingMemo = prefs.showFloatingMemo !== false;
     if(elements.showFloatingMemo)elements.showFloatingMemo.checked=state.showFloatingMemo;
     state.showWorldView = prefs.showWorldView !== false;

@@ -156,6 +156,19 @@ export class VrchatApiClient {
     return this.fetchJson('/auth/user');
   }
 
+  // GET /auth answers the current session's auth token to the session
+  // holder only. The value is the pipeline connection credential: the
+  // caller (pipeline.js) keeps it in a page-memory variable, uses it
+  // solely to open the WebSocket, and never stores or logs it. This
+  // method returns the bare string so the token never rides along in a
+  // retained response object.
+  async fetchAuthToken() {
+    const data = await this.fetchJson('/auth');
+    const token = data?.token;
+    if (typeof token !== 'string' || !token) throw new ApiError(200, 'VRChat API did not return an auth token');
+    return token;
+  }
+
   fetchFriendsPage(offset, offline = false) {
     return this.fetchJson(`/auth/user/friends?n=${CONFIG.API_PAGE_SIZE}&offset=${offset}&offline=${offline ? 'true' : 'false'}${offline ? '' : '&v=2'}`);
   }

@@ -1,7 +1,7 @@
 # Privacy Policy
 ## VRChat Dashboard Addon
 
-最終更新日: 2026年11月23日（名称変更に伴う更新。旧名称は「VRChat Friends & Group Instance Viewer」です）
+最終更新日: 2026年12月26日（ライブ更新の追加に伴う更新。旧名称は「VRChat Friends & Group Instance Viewer」です）
 
 本拡張機能は、VRChatのフレンド・インスタンス・ワールド・通知を一覧表示し、Favoriteを管理する非公式Chrome拡張機能です。VRChat Inc.によって制作、承認、または提供されているものではありません。
 
@@ -11,9 +11,13 @@
 
 取得した情報は一覧表示、検索、絞り込み、並べ替え、インスタンスの確認、Favorite管理、InviteMe、通知の既読・承認／拒否・返信・招待送信のために使用します。在席状態や公開範囲はAPIで参照できる情報に基づきます。独自に訪問日時・訪問回数を追跡したり、ゲームのローカルログを読み取ったりしません。
 
+ライブ更新（標準ON、オプションでOFF可能）では、VRChatのpipeline（WebSocket）からフレンドの在席・居場所の変化と通知の到着を受け取り、現在の状態の表示にだけ使用します。移動履歴・活動ログなどの記録は作成しません。
+
 ## 2. ログインセッション
 
-Chromeにすでに存在する有効なVRChatログインセッションを利用します。ユーザー名・パスワード・認証トークン・認証Cookie値の入力を求めません。cookies権限とchrome.cookies APIを使用せず、認証Cookie値や認証トークンをJavaScriptから読み取る処理、保存する処理、独自にCookieヘッダーを生成する処理はありません。
+Chromeにすでに存在する有効なVRChatログインセッションを利用します。ユーザー名・パスワード・認証Cookie値の入力を求めません。cookies権限とchrome.cookies APIを使用せず、認証Cookie値をJavaScriptから読み取る処理、独自にCookieヘッダーを生成する処理はありません。
+
+認証情報は扱うがアドオン内で保持せずメモリ内のみ、が現在の方針です。ライブ更新の接続に限り、ログインセッション経由で `GET /api/1/auth` から認証トークンを取得し、画面のメモリ内だけに保持してpipeline接続の確立だけに使用します。localStorage、sessionStorage、IndexedDB、chrome.storageのいずれにも保存せず、接続を閉じる・切り替える・繋ぎ直すたびに破棄します。
 
 VRChatへの通信には、Chrome自身の通常のCookie処理によって適用されるログインセッションを使用します。
 
@@ -51,7 +55,7 @@ InviteMeを実行した場合は、対象インスタンスへの自分宛て招
 
 ## 5. 通信先と外部への共有
 
-機能提供のためにVRChat公式Webサイト・APIと通信します。通常APIの通信先はhttps://vrchat.com/api/1/です。画像はvrchat.com、api.vrchat.cloud、files.vrchat.cloudから取得し、これらの取得に必要なHost permissionを使用します。バッジ画像はassets.vrchat.comからブラウザ標準の画像表示（通常の`<img>`）で読み込みます。拡張機能側で取得するものではないため、このホストへの権限は必須・任意のいずれも持ちません。読み込みに失敗した場合はバッジ名を文字で表示します。
+機能提供のためにVRChat公式Webサイト・APIと通信します。通常APIの通信先はhttps://vrchat.com/api/1/です。ライブ更新では `wss://pipeline.vrchat.cloud` へも接続します（この接続先へのHost permissionは持たず、拡張機能ページのCSPの範囲で接続します）。画像はvrchat.com、api.vrchat.cloud、files.vrchat.cloudから取得し、これらの取得に必要なHost permissionを使用します。バッジ画像はassets.vrchat.comからブラウザ標準の画像表示（通常の`<img>`）で読み込みます。拡張機能側で取得するものではないため、このホストへの権限は必須・任意のいずれも持ちません。読み込みに失敗した場合はバッジ名を文字で表示します。
 
 ユーザーデータを開発者自身のサーバーへ送信しません。Google Analytics等のアクセス解析、Sentry等の外部テレメトリ、広告SDK、広告配信、ユーザーデータの販売、データブローカーへの提供、信用力評価・融資判断に使用しません。
 

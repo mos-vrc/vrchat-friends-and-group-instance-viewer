@@ -16,6 +16,19 @@ export const CONFIG = Object.freeze({
   DEBUG_FRIEND_COUNT: 20,
   DEBUG_FAVORITE_COUNT: 2,
   API_BASE: 'https://vrchat.com/api/1',
+  // Live pipeline (WebSocket). The auth token is fetched per connection
+  // and held in page memory only; see pipeline.js and SECURITY.md.
+  PIPELINE_URL: 'wss://pipeline.vrchat.cloud/',
+  // A connection that stayed open at least this long counts as stable:
+  // the fast-failure counter (contention detection) resets.
+  PIPELINE_STABLE_MS: 60 * 1000,
+  // Consecutive connections that die almost immediately are treated as
+  // contention (e.g. the official site holding the same session): the
+  // client then degrades silently to fetch-only instead of looping.
+  PIPELINE_MAX_FAST_FAILURES: 5,
+  // While another dashboard tab owns the pipeline lock, re-check on this
+  // slow interval instead of connecting a second socket.
+  PIPELINE_LOCK_RETRY_MS: 30 * 1000,
   LOGIN_URL: 'https://vrchat.com/login',
   WORLD_PAGE_BASE: 'https://vrchat.com/home/world',
   AVATAR_PAGE_BASE: 'https://vrchat.com/home/avatar',

@@ -1,0 +1,338 @@
+import { CONFIG } from './config.js';
+
+// Live pipeline (WebSocket) client. Design constraints, from SECURITY.md:
+//
+// - The auth token comes from GET /api/1/auth (the session holder only),
+//   is kept in a page-memory variable of this module's client instance,
+//   and is used solely as the pipeline connection credential. It is
+//   never written to localStorage, sessionStorage, IndexedDB,
+//   chrome.storage or any file, never put into diagnostics, and never
+//   logged (the connection URL embeds it, so the URL is never logged
+//   either). It is dropped on close, on toggle-off and on reconnect.
+// - Events update the CURRENT in-memory state only. No event history,
+//   activity log or timestamped record is kept anywhere.
+// - Exactly one connection per browser: a Web Lock serializes dashboard
+//   tabs, and the visible page owns the socket. Closing the page (or
+//   disposing the client) closes the connection.
+// - Failure is silent: contention or repeated fast closes degrade the
+//   client to the fetch-only behaviour instead of looping or nagging.
+
+const BACKOFF_DELAYS_MS = Object.freeze([2000, 5000, 10000, 20000, 40000, 60000]);
+const USER_ID_PATTERN = /^usr_[A-Za-z0-9_-]+$/;
+
+export function parsePipelineMessage(data) {
+  if (typeof data !== 'string') return null;
+  let message;
+  try { message = JSON.parse(data); } catch { return null; }
+  if (!message || typeof message.type !== 'string' || !message.type) return null;
+  let content = message.content;
+  if (typeof content === 'string') {
+    const text = content.trim();
+    if (text.startsWith('{') || text.startsWith('[')) {
+      try { content = JSON.parse(text); } catch { /* keep the raw string */ }
+    }
+  }
+  return { type: message.type, content };
+}
+
+export function isPipelineNotificationEvent(type) {
+  return type === 'notification' || type === 'notification-v2';
+}
+
+// Friend events arrive in two shapes: the user object itself
+// (friend-online / friend-active / friend-location / friend-offline) and
+// a {userId, user} envelope (friend-add / friend-delete / friend-update).
+export function pipelineEventUser(content) {
+  if (!content || typeof content !== 'object') return null;
+  const user = content.user && typeof content.user === 'object'
+    ? content.user
+    : (typeof content.id === 'string' ? content : null);
+  const userId = typeof content.userId === 'string' ? content.userId : (user?.id || '');
+  if (!USER_ID_PATTERN.test(userId)) return null;
+  return { userId, user: user && user.id === userId ? user : null };
+}
+
+// Overlay an event's user object onto the stored friend row. Only fields
+// the event actually carries are replaced; the traveling indirection is
+// resolved the same way normalizeFriends resolves it for list rows.
+export function mergePipelineUser(existing, user) {
+  const merged = { ...(existing || {}) };
+  for (const [key, value] of Object.entries(user || {})) {
+    if (value !== undefined) merged[key] = value;
+  }
+  if (merged.location === 'traveling') merged.location = merged.travelingToLocation || '';
+  return merged;
+}
+
+function unchanged(lists, userId = '', user = null) {
+  return {
+    onlineFriends: lists.onlineFriends,
+    offlineFriendIds: lists.offlineFriendIds,
+    changed: false, kind: 'ignore', userId, user,
+  };
+}
+
+// Pure list surgery for one friend event. Inputs are the current online
+// friend rows and the offline friend ID list; the result carries the
+// replacement lists plus what happened, so the caller can rebuild the
+// displayed state. Nothing is recorded or persisted here.
+export function applyPipelineFriendEvent(lists, type, content) {
+  const onlineFriends = Array.isArray(lists?.onlineFriends) ? lists.onlineFriends : [];
+  const offlineFriendIds = Array.isArray(lists?.offlineFriendIds) ? lists.offlineFriendIds : [];
+  const current = { onlineFriends, offlineFriendIds };
+  const parsed = pipelineEventUser(content);
+  if (!parsed) return unchanged(current);
+  const { userId, user } = parsed;
+  const index = onlineFriends.findIndex((friend) => friend?.id === userId);
+  const isOnline = index >= 0;
+  const isOfflineListed = offlineFriendIds.includes(userId);
+
+  const goOnline = (row) => {
+    const next = onlineFriends.slice();
+    if (isOnline) next[index] = row; else next.push(row);
+    return { onlineFriends: next, offlineFriendIds, changed: true, kind: 'online', userId, user: row };
+  };
+  const goOffline = () => {
+    const next = onlineFriends.slice();
+    if (isOnline) next.splice(index, 1);
+    const nextOffline = isOfflineListed ? offlineFriendIds : [...offlineFriendIds, userId];
+    return {
+      onlineFriends: next, offlineFriendIds: nextOffline,
+      changed: isOnline || nextOffline !== offlineFriendIds,
+      kind: 'offline', userId, user,
+    };
+  };
+
+  switch (type) {
+    case 'friend-online':
+    case 'friend-active':
+    case 'friend-location': {
+      if (!user) return unchanged(current, userId);
+      return goOnline(mergePipelineUser(isOnline ? onlineFriends[index] : null, user));
+    }
+    case 'friend-offline':
+      return goOffline();
+    case 'friend-add': {
+      if (user && typeof user.location === 'string' && user.location !== 'offline' && user.state !== 'offline') {
+        return goOnline(mergePipelineUser(isOnline ? onlineFriends[index] : null, user));
+      }
+      return goOffline();
+    }
+    case 'friend-delete': {
+      const next = onlineFriends.slice();
+      if (isOnline) next.splice(index, 1);
+      const nextOffline = isOfflineListed ? offlineFriendIds.filter((id) => id !== userId) : offlineFriendIds;
+      return {
+        onlineFriends: next, offlineFriendIds: nextOffline,
+        changed: isOnline || isOfflineListed,
+        kind: 'delete', userId, user,
+      };
+    }
+    case 'friend-update': {
+      if (!user) return unchanged(current, userId);
+      if (isOnline) {
+        const next = onlineFriends.slice();
+        next[index] = mergePipelineUser(onlineFriends[index], user);
+        return { onlineFriends: next, offlineFriendIds, changed: true, kind: 'update', userId, user: next[index] };
+      }
+      // An offline friend's profile changed: the lists do not move, but
+      // the caller refreshes the cached profile so the row re-renders.
+      if (isOfflineListed) return { onlineFriends, offlineFriendIds, changed: true, kind: 'update', userId, user };
+      return unchanged(current, userId, user);
+    }
+    default:
+      return unchanged(current, userId, user);
+  }
+}
+
+// Web Locks-backed lock manager: one dashboard tab owns the pipeline.
+// tryAcquire resolves to a release function, or null when another tab
+// already holds the lock. Returns null (the manager) when the browser
+// has no Web Locks API; the client then connects without the lock.
+export function createWebLockManager(name = 'vrc-dashboard-addon-pipeline') {
+  const locks = globalThis.navigator?.locks;
+  if (!locks || typeof locks.request !== 'function') return null;
+  return {
+    async tryAcquire() {
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      let held = false;
+      const request = locks.request(name, { ifAvailable: true }, async (lock) => {
+        if (!lock) return;
+        held = true;
+        await gate;
+      });
+      request.catch(() => {});
+      // The callback for an available lock runs as a queued task; yield
+      // one macrotask so `held` is settled before deciding.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!held) return null;
+      return () => { release(); };
+    },
+  };
+}
+
+export class PipelineClient {
+  constructor({
+    fetchToken,
+    onEvent = () => {},
+    onOpen = () => {},
+    onStateChange = () => {},
+    createWebSocket = (url) => new WebSocket(url),
+    lockManager = null,
+    setTimeoutFn = (fn, ms) => setTimeout(fn, ms),
+    clearTimeoutFn = (id) => clearTimeout(id),
+    now = () => Date.now(),
+  } = {}) {
+    if (typeof fetchToken !== 'function') throw new Error('A fetchToken callback is required.');
+    this.fetchToken = fetchToken;
+    this.onEvent = onEvent;
+    this.onOpen = onOpen;
+    this.onStateChange = onStateChange;
+    this.createWebSocket = createWebSocket;
+    this.lockManager = lockManager;
+    this.setTimeoutFn = setTimeoutFn;
+    this.clearTimeoutFn = clearTimeoutFn;
+    this.now = now;
+    this.state = 'idle';
+    this.token = null;
+    this.socket = null;
+    this.running = false;
+    this.failures = 0;
+    this.fastFailures = 0;
+    this.openedAt = 0;
+    this.openedOnce = false;
+    this.timer = null;
+    this.lockRelease = null;
+  }
+
+  hasToken() { return typeof this.token === 'string' && this.token.length > 0; }
+
+  setState(next) {
+    if (this.state === next) return;
+    this.state = next;
+    this.onStateChange(next);
+  }
+
+  schedule(fn, ms) {
+    this.cancelTimer();
+    this.timer = this.setTimeoutFn(() => { this.timer = null; fn(); }, ms);
+  }
+
+  cancelTimer() {
+    if (this.timer !== null) { this.clearTimeoutFn(this.timer); this.timer = null; }
+  }
+
+  connect() {
+    if (this.running) return;
+    this.running = true;
+    this.failures = 0;
+    this.fastFailures = 0;
+    void this.acquireAndConnect();
+  }
+
+  async acquireAndConnect() {
+    if (this.lockManager && !this.lockRelease) {
+      this.setState('connecting');
+      let release = null;
+      try { release = await this.lockManager.tryAcquire(); } catch { release = null; }
+      if (!this.running) { release?.(); return; }
+      if (!release) {
+        // Another dashboard tab owns the live connection. Stay in the
+        // fetch-only mode and re-check on a slow interval; if that tab
+        // goes away this one takes over.
+        this.setState('degraded');
+        this.schedule(() => { void this.acquireAndConnect(); }, CONFIG.PIPELINE_LOCK_RETRY_MS);
+        return;
+      }
+      this.lockRelease = release;
+    }
+    await this.openConnection();
+  }
+
+  async openConnection() {
+    if (!this.running) return;
+    this.setState('connecting');
+    let token;
+    try {
+      token = await this.fetchToken();
+    } catch (error) {
+      if (!this.running) return;
+      // A disposed repository aborts quietly; an expired session will
+      // not heal by retrying, so degrade instead of looping.
+      if (error?.name === 'AbortError') { this.halt('closed'); return; }
+      if (error?.status === 401) { this.halt('degraded'); return; }
+      this.retryAfterFailure();
+      return;
+    }
+    if (!this.running) return;
+    if (typeof token !== 'string' || !token) { this.retryAfterFailure(); return; }
+    this.token = token;
+    let socket;
+    try {
+      socket = this.createWebSocket(`${CONFIG.PIPELINE_URL}?authToken=${encodeURIComponent(token)}`);
+    } catch {
+      this.token = null;
+      this.retryAfterFailure();
+      return;
+    }
+    this.socket = socket;
+    socket.onopen = () => {
+      if (!this.running || this.socket !== socket) return;
+      this.openedAt = this.now();
+      this.setState('open');
+      const reconnected = this.openedOnce;
+      this.openedOnce = true;
+      this.onOpen(reconnected);
+    };
+    socket.onmessage = (event) => {
+      if (!this.running || this.socket !== socket) return;
+      const message = parsePipelineMessage(event?.data);
+      if (message) this.onEvent(message.type, message.content);
+    };
+    socket.onclose = () => {
+      if (this.socket === socket) this.socket = null;
+      this.token = null;
+      if (!this.running) return;
+      const lived = this.openedAt ? this.now() - this.openedAt : 0;
+      this.openedAt = 0;
+      if (lived >= CONFIG.PIPELINE_STABLE_MS) {
+        this.fastFailures = 0;
+        this.failures = 0;
+      } else {
+        this.fastFailures += 1;
+      }
+      // Repeated near-instant closes are the contention signature (the
+      // official site or another client holding the same session). Stop
+      // quietly; the fetch-only behaviour continues underneath.
+      if (this.fastFailures >= CONFIG.PIPELINE_MAX_FAST_FAILURES) { this.halt('degraded'); return; }
+      this.retryAfterFailure();
+    };
+    // An error event is always followed by close; nothing to do here.
+    socket.onerror = () => {};
+  }
+
+  retryAfterFailure() {
+    if (!this.running) return;
+    const delay = BACKOFF_DELAYS_MS[Math.min(this.failures, BACKOFF_DELAYS_MS.length - 1)];
+    this.failures += 1;
+    this.setState('backoff');
+    this.schedule(() => { void this.openConnection(); }, delay);
+  }
+
+  halt(state) {
+    this.running = false;
+    this.cancelTimer();
+    this.token = null;
+    this.openedAt = 0;
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) { try { socket.close(); } catch {} }
+    const release = this.lockRelease;
+    this.lockRelease = null;
+    release?.();
+    this.setState(state);
+  }
+
+  close() { this.halt('closed'); }
+}

@@ -4,6 +4,7 @@ const codes = new Set(['TIMEOUT', 'NETWORK_ERROR', 'READ_CANCELLED', 'RUNTIME_ER
 export function diagnosticEndpoint(path) {
   // The returned value is a literal template, never a captured substring.
   const p = typeof path === 'string' ? path.split('?')[0] : '';
+  if (p === '/auth') return '/auth';
   if (p === '/auth/user') return '/auth/user';
   if (/^\/auth\/user\/notifications\/(?:not|frq)_[A-Za-z0-9_-]+\/(?:accept|hide)$/.test(p)) return '/auth/user/notifications/{id}/{action}';
   if (p === '/auth/user/notifications') return '/auth/user/notifications';
