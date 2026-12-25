@@ -983,6 +983,30 @@ body[data-instance-size="small"] .favorite-badge-participant {
   }
 }
 
+/* ライブ更新 motion (live-anim.js): transient classes around a live
+   re-render. Transform / opacity / box-shadow only — image sources are
+   never touched, so the icon-frame blink fix is unaffected. The glow
+   follows the theme accent so it reads the same in every theme. */
+.live-flip-active { position: relative; z-index: 2; }
+.live-enter { animation: live-card-enter .22s ease-out; }
+@keyframes live-card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.live-change { animation: live-card-change .9s ease-out; }
+@keyframes live-card-change {
+  0% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent),
+      0 0 16px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent, 0 0 16px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-enter, .live-change { animation: none; }
+}
+
 .empty { text-align: center; color: #8fa1af; padding: 55px 10px; }
 .login { margin: 20px 16px; padding: 28px; border: 1px solid var(--line); text-align: center; }
 .hidden { display: none !important; }

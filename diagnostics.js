@@ -53,8 +53,10 @@ export class DiagnosticLog {
     this.events.push(event);
     if (this.events.length > 10) this.events.shift();
   }
-  snapshot({version, language, theme, view, counts = {}, groups = {}} = {}) {
-    return {format: 'vrchat-viewer-diagnostics-v1', version: /^\d+(?:\.\d+){1,3}$/.test(version || '') ? version : 'unknown', language: ['ja','en'].includes(language) ? language : 'unknown', theme: ['light','sand','mist','ash','dark-blue','dark'].includes(theme) ? theme : 'unknown', view: ['instances','friends','recent'].includes(view) ? view : 'unknown', counts: {friends: number(counts.friends), instances: number(counts.instances), notifications: number(counts.notifications)}, groups: {total:number(groups.total),summaryOnly:number(groups.summaryOnly),detailsLoaded:number(groups.detailsLoaded),detailFailed:number(groups.detailFailed),worldFailed:number(groups.worldFailed),pendingRetries:number(groups.pendingRetries),detailBudgetUsed:number(groups.detailBudgetUsed),detailBudgetLimit:number(groups.detailBudgetLimit),listFailed:Boolean(groups.listFailed)}, errors: this.events.map(event => ({...event}))};
+  snapshot({version, language, theme, view, counts = {}, groups = {}, live = {}} = {}) {
+    // Live mode is reported as allowlisted state words only — never
+    // the token, the connection URL or any identifier.
+    return {format: 'vrchat-viewer-diagnostics-v1', version: /^\d+(?:\.\d+){1,3}$/.test(version || '') ? version : 'unknown', language: ['ja','en'].includes(language) ? language : 'unknown', theme: ['light','sand','mist','ash','dark-blue','dark'].includes(theme) ? theme : 'unknown', view: ['instances','friends','recent'].includes(view) ? view : 'unknown', counts: {friends: number(counts.friends), instances: number(counts.instances), notifications: number(counts.notifications)}, groups: {total:number(groups.total),summaryOnly:number(groups.summaryOnly),detailsLoaded:number(groups.detailsLoaded),detailFailed:number(groups.detailFailed),worldFailed:number(groups.worldFailed),pendingRetries:number(groups.pendingRetries),detailBudgetUsed:number(groups.detailBudgetUsed),detailBudgetLimit:number(groups.detailBudgetLimit),listFailed:Boolean(groups.listFailed)}, live: {mode: ['live', 'interval', 'off'].includes(live.mode) ? live.mode : 'unknown', connection: ['open', 'connecting', 'backoff', 'degraded', 'closed', 'idle', 'off'].includes(live.connection) ? live.connection : 'unknown'}, errors: this.events.map(event => ({...event}))};
   }
 }
 export const diagnosticLog = new DiagnosticLog();

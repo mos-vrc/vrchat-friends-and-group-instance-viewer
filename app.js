@@ -32,6 +32,7 @@ import { captureStableView, restoreStableView } from "./view-position.js";
 import { JsonStorage } from "./storage.js";
 import { DataRepository, VrchatApiClient } from "./api.js";
 import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager } from "./pipeline.js";
+import { createLiveAnimator } from "./live-anim.js";
 import { InstanceHydrationController } from "./hydration.js";
 import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, resolveFriendLocation, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
 
@@ -560,7 +561,7 @@ const actionToast = new ActionToast(elements.actionToast);
 function hideActionToast() { actionToast.dismiss(); state.favoriteUndo = null; }
 function diagnosticText() {
   const manifest=globalThis.chrome?.runtime?.getManifest?.() || {};
-  return JSON.stringify(diagnosticLog.snapshot({version:manifest.version_name || manifest.version || '1.6.6.3',language:getLocale(),theme:state.theme,view:state.viewMode,counts:{friends:state.friends.length,instances:state.instances.length,notifications:notifications?.rows.length || 0},groups:summarizeGroupInstances(state.instances,{pending:state.instanceRetries,attempts:state.groupDetailAttempts,limit:CONFIG.MAX_GROUP_INSTANCE_DETAILS,listFailed:state.groupLoadFailed})}),null,2);
+  return JSON.stringify(diagnosticLog.snapshot({version:manifest.version_name || manifest.version || '1.6.6.3',language:getLocale(),theme:state.theme,view:state.viewMode,counts:{friends:state.friends.length,instances:state.instances.length,notifications:notifications?.rows.length || 0},groups:summarizeGroupInstances(state.instances,{pending:state.instanceRetries,attempts:state.groupDetailAttempts,limit:CONFIG.MAX_GROUP_INSTANCE_DETAILS,listFailed:state.groupLoadFailed}),live:{mode:state.liveConnection?'live':(state.autoRefreshMinutes?'interval':'off'),connection:state.liveConnection?(pipeline?.state || 'idle'):'off'}}),null,2);
 }
 async function copyDiagnostics() {
   try { await navigator.clipboard.writeText(diagnosticText()); showActionToast(t('診断情報をコピーしました。')); }
@@ -3185,11 +3186,46 @@ let pipelineSession = null;
 let pipelineNotificationTimer = null;
 let liveFlushTimer = null;
 let liveFlushPending = false;
+// Friend changes applied since the last live flush, for the animator:
+// userId -> event kind. Consumed (and cleared) by flushLiveRender.
+const pendingLiveChanges = new Map();
+const liveAnimator = createLiveAnimator({ containers: [elements.list, elements.friendList] });
+// While the pipeline is degraded (another tab owns the connection, or
+// contention halted it), ライブ更新 has no interval timer of its own,
+// so a gentle fallback poll keeps the display moving — the "従来の
+// 取得方式" SECURITY.md promises. It stops the moment the connection
+// recovers or the mode is left.
+let liveFallbackTimer = null;
+const LIVE_FALLBACK_MS = 5 * 60000;
+
+function stopLiveFallback() {
+  if (liveFallbackTimer) { clearInterval(liveFallbackTimer); liveFallbackTimer = null; }
+}
+
+function startLiveFallback() {
+  if (liveFallbackTimer) return;
+  const tick = () => {
+    if (document.hidden || state.loading || automaticRefreshBlocked()) return;
+    void load({ reason: 'automatic' });
+  };
+  // One immediate catch-up refresh (the gap since the socket dropped
+  // is unknown), then the slowest existing interval cadence.
+  tick();
+  liveFallbackTimer = setInterval(tick, LIVE_FALLBACK_MS);
+}
+
+function handlePipelineStateChange(session, next) {
+  if (!pipelineSessionIsCurrent(session)) return;
+  if (next === 'degraded') startLiveFallback();
+  else stopLiveFallback();
+}
 
 function stopPipeline() {
   if (pipelineNotificationTimer) { clearTimeout(pipelineNotificationTimer); pipelineNotificationTimer = null; }
   if (liveFlushTimer) { clearTimeout(liveFlushTimer); liveFlushTimer = null; }
   liveFlushPending = false;
+  pendingLiveChanges.clear();
+  stopLiveFallback();
   pipelineSession = null;
   if (pipeline) { pipeline.close(); pipeline = null; }
 }
@@ -3204,6 +3240,7 @@ function startPipeline() {
     lockManager: createWebLockManager(),
     onEvent: (type, content) => handlePipelineEvent(session, type, content),
     onOpen: () => { void refreshFriendsAfterPipelineOpen(session); },
+    onStateChange: (next) => handlePipelineStateChange(session, next),
   });
   pipeline = client;
   pipelineSession = session;
@@ -3234,6 +3271,7 @@ function handlePipelineEvent(session, type, content) {
     try { session.dataRepository.cacheFriendProfiles([result.user]); } catch {}
   }
   if (result.kind === 'delete') state.offlineProfiles.delete(result.userId);
+  pendingLiveChanges.set(result.userId, result.kind);
   scheduleLiveRender();
 }
 
@@ -3251,10 +3289,22 @@ function flushLiveRender() {
   if (!liveFlushPending) return;
   if (document.hidden) { liveFlushTimer = setTimeout(flushLiveRender, 1000); return; }
   liveFlushPending = false;
-  if (!state.user || state.loading) return;
+  if (!state.user || state.loading) { pendingLiveChanges.clear(); return; }
+  const changes = [...pendingLiveChanges.entries()];
+  pendingLiveChanges.clear();
+  liveAnimator.capture();
   rebuildDisplayedFriends();
   rebuildInstancesFromCurrentData();
   render({ resetScroll: false });
+  const highlightKeys = [];
+  for (const [userId, kind] of changes) {
+    if (kind === 'delete') continue;
+    highlightKeys.push('friend:' + userId);
+    const friend = state.friendIndex.get(userId);
+    const location = friend && friendIsOnline(friend) ? resolveFriendLocation(friend) : '';
+    if (location && location !== 'offline') highlightKeys.push('location:' + location);
+  }
+  liveAnimator.play({ highlightKeys });
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -3270,6 +3320,9 @@ async function refreshFriendsAfterPipelineOpen(session) {
   try {
     const friends = await session.dataRepository.fetchFriends();
     if (!pipelineSessionIsCurrent(session)) return;
+    // A load that started while this refetch was in flight renders a
+    // snapshot at least as fresh; do not overwrite it with this one.
+    if (state.loading) return;
     state.onlineFriends = normalizeFriends(friends);
     state.lastLoadedAt = session.dataRepository.primaryDataUpdatedAt || Date.now();
     state.dataFromCache = Boolean(session.dataRepository.usedStaleFallback);
