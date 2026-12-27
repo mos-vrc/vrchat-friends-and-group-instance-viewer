@@ -220,6 +220,7 @@ export class PipelineClient {
     this.openedAt = 0;
     this.openedOnce = false;
     this.timer = null;
+    this.handshakeTimer = null;
     this.lockRelease = null;
   }
 
@@ -238,6 +239,35 @@ export class PipelineClient {
 
   cancelTimer() {
     if (this.timer !== null) { this.clearTimeoutFn(this.timer); this.timer = null; }
+  }
+
+  cancelHandshakeTimer() {
+    if (this.handshakeTimer !== null) { this.clearTimeoutFn(this.handshakeTimer); this.handshakeTimer = null; }
+  }
+
+  // Counts one connection attempt that never reached a stable open —
+  // a failed token fetch, a socket that could not be constructed, a
+  // handshake that never completed, or a close before the stable
+  // mark. Exhausting the same consecutive-failure budget as fast
+  // closes degrades the client, so the app's fetch fallback takes
+  // over instead of the client retrying forever in backoff.
+  // Returns true when the client degraded (the caller must stop).
+  noteFailedAttempt() {
+    this.fastFailures += 1;
+    if (this.fastFailures >= CONFIG.PIPELINE_MAX_FAST_FAILURES) { this.halt('degraded'); return true; }
+    return false;
+  }
+
+  armHandshakeWatchdog(socket) {
+    this.cancelHandshakeTimer();
+    this.handshakeTimer = this.setTimeoutFn(() => {
+      this.handshakeTimer = null;
+      if (!this.running || this.socket !== socket) return;
+      // The handshake neither completed nor failed within the bound.
+      // Force the close path so this attempt is accounted exactly
+      // like a connection that died before it could stabilise.
+      try { socket.close(); } catch {}
+    }, CONFIG.PIPELINE_HANDSHAKE_TIMEOUT_MS);
   }
 
   connect() {
@@ -279,23 +309,31 @@ export class PipelineClient {
       // not heal by retrying, so degrade instead of looping.
       if (error?.name === 'AbortError') { this.halt('closed'); return; }
       if (error?.status === 401) { this.halt('degraded'); return; }
+      if (this.noteFailedAttempt()) return;
       this.retryAfterFailure();
       return;
     }
     if (!this.running) return;
-    if (typeof token !== 'string' || !token) { this.retryAfterFailure(); return; }
+    if (typeof token !== 'string' || !token) {
+      if (this.noteFailedAttempt()) return;
+      this.retryAfterFailure();
+      return;
+    }
     this.token = token;
     let socket;
     try {
       socket = this.createWebSocket(`${CONFIG.PIPELINE_URL}?authToken=${encodeURIComponent(token)}`);
     } catch {
       this.token = null;
+      if (this.noteFailedAttempt()) return;
       this.retryAfterFailure();
       return;
     }
     this.socket = socket;
+    this.armHandshakeWatchdog(socket);
     socket.onopen = () => {
       if (!this.running || this.socket !== socket) return;
+      this.cancelHandshakeTimer();
       this.openedAt = this.now();
       this.setState('open');
       const reconnected = this.openedOnce;
@@ -308,7 +346,7 @@ export class PipelineClient {
       if (message) this.onEvent(message.type, message.content);
     };
     socket.onclose = () => {
-      if (this.socket === socket) this.socket = null;
+      if (this.socket === socket) { this.socket = null; this.cancelHandshakeTimer(); }
       this.token = null;
       if (!this.running) return;
       const lived = this.openedAt ? this.now() - this.openedAt : 0;
@@ -316,13 +354,13 @@ export class PipelineClient {
       if (lived >= CONFIG.PIPELINE_STABLE_MS) {
         this.fastFailures = 0;
         this.failures = 0;
-      } else {
-        this.fastFailures += 1;
+      } else if (this.noteFailedAttempt()) {
+        // Repeated near-instant closes are the contention signature
+        // (the official site or another client holding the same
+        // session). Stop quietly; the fetch-only behaviour continues
+        // underneath.
+        return;
       }
-      // Repeated near-instant closes are the contention signature (the
-      // official site or another client holding the same session). Stop
-      // quietly; the fetch-only behaviour continues underneath.
-      if (this.fastFailures >= CONFIG.PIPELINE_MAX_FAST_FAILURES) { this.halt('degraded'); return; }
       this.retryAfterFailure();
     };
     // An error event is always followed by close; nothing to do here.
@@ -340,6 +378,7 @@ export class PipelineClient {
   halt(state) {
     this.running = false;
     this.cancelTimer();
+    this.cancelHandshakeTimer();
     this.token = null;
     this.openedAt = 0;
     const socket = this.socket;

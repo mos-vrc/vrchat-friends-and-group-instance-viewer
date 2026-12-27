@@ -22,10 +22,16 @@ export const CONFIG = Object.freeze({
   // A connection that stayed open at least this long counts as stable:
   // the fast-failure counter (contention detection) resets.
   PIPELINE_STABLE_MS: 60 * 1000,
-  // Consecutive connections that die almost immediately are treated as
-  // contention (e.g. the official site holding the same session): the
-  // client then degrades silently to fetch-only instead of looping.
+  // Consecutive connection attempts that never reach a stable open
+  // (near-instant closes, failed token fetches, handshakes that never
+  // complete) are treated as contention (e.g. the official site
+  // holding the same session): the client then degrades silently to
+  // fetch-only instead of looping.
   PIPELINE_MAX_FAST_FAILURES: 5,
+  // A handshake that neither opens nor closes within this bound is
+  // forced through the close path and counted in the same budget
+  // above, so a stuck connection attempt cannot retry forever.
+  PIPELINE_HANDSHAKE_TIMEOUT_MS: 30 * 1000,
   // While another dashboard tab owns the pipeline lock, re-check on this
   // slow interval instead of connecting a second socket.
   PIPELINE_LOCK_RETRY_MS: 30 * 1000,
