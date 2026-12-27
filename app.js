@@ -3218,6 +3218,7 @@ function handlePipelineStateChange(session, next) {
   if (!pipelineSessionIsCurrent(session)) return;
   if (next === 'degraded') startLiveFallback();
   else stopLiveFallback();
+  updateLoadedAtLabel();
 }
 
 function stopPipeline() {
@@ -3497,7 +3498,12 @@ function updateLoadedAtLabel() {
   const time=[date.getHours(),date.getMinutes(),date.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
   const full=formatActivityDateTime(date.toISOString());
   const value=state.updatedTimeMode==='exact'?time:elapsedUpdateLabel(state.lastLoadedAt,Date.now(),getLocale());
-  const label=t('更新: ')+value;
+  // While the live connection is open, events keep the display
+  // current without a full refetch, so an elapsed clock would read as
+  // stale data. Name the mode instead; the exact refetch time stays
+  // one click away (exact mode) and in the tooltip below.
+  const liveOpen=state.liveConnection&&state.updatedTimeMode!=='exact'&&pipeline?.state==='open';
+  const label=liveOpen?t('ライブ更新中'):t('更新: ')+value;
   const stale=state.loadFailed||state.dataFromCache;
   const text=label+(stale?' / '+t('前回の情報'):'');
   if(control.textContent!==text)control.textContent=text;
@@ -4025,6 +4031,7 @@ elements.autoRefresh?.addEventListener('change', () => {
     persistUiPreferences();
     scheduleAutoRefresh();
     startPipeline();
+    updateLoadedAtLabel();
     return;
   }
   const minutes = Number(elements.autoRefresh.value);
@@ -4036,6 +4043,7 @@ elements.autoRefresh?.addEventListener('change', () => {
   // Leaving ライブ更新 closes the socket and drops the token from
   // memory immediately (PipelineClient.close).
   if (wasLive) stopPipeline();
+  updateLoadedAtLabel();
 });
 
 elements.settingsMore?.addEventListener('click',()=>{

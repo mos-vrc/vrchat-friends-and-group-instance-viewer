@@ -78,6 +78,7 @@ const english = Object.freeze({
   "取得済みの通知を既読にします。フレンド申請・Group招待などの承認待ちとピン留めした通知は残します。": "Mark fetched notifications as read. Friend requests, Group invitations, pending approvals and pinned notifications will remain.",
   "アイコンフレームを反映": "Show icon frames",
   "ライブ更新": "Live updates",
+  "ライブ更新中": "Live updating",
   "アイコンフレームを取得できませんでした。": "Could not load icon frames.",
   "プロフィールエフェクトを取得できませんでした。": "Could not load profile effects.",
   "ユーザー詳細": "User details",
