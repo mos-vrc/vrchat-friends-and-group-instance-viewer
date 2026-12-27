@@ -31,7 +31,7 @@ import { CONFIG, PERMISSIONS, SORTS, TABS } from "./config.js";
 import { captureStableView, restoreStableView } from "./view-position.js";
 import { JsonStorage } from "./storage.js";
 import { DataRepository, VrchatApiClient } from "./api.js";
-import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager } from "./pipeline.js";
+import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager, createTrailingScheduler, pipelineEventUser } from "./pipeline.js";
 import { createLiveAnimator } from "./live-anim.js";
 import { InstanceHydrationController } from "./hydration.js";
 import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, resolveFriendLocation, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
@@ -561,7 +561,8 @@ const actionToast = new ActionToast(elements.actionToast);
 function hideActionToast() { actionToast.dismiss(); state.favoriteUndo = null; }
 function diagnosticText() {
   const manifest=globalThis.chrome?.runtime?.getManifest?.() || {};
-  return JSON.stringify(diagnosticLog.snapshot({version:manifest.version_name || manifest.version || '1.6.6.3',language:getLocale(),theme:state.theme,view:state.viewMode,counts:{friends:state.friends.length,instances:state.instances.length,notifications:notifications?.rows.length || 0},groups:summarizeGroupInstances(state.instances,{pending:state.instanceRetries,attempts:state.groupDetailAttempts,limit:CONFIG.MAX_GROUP_INSTANCE_DETAILS,listFailed:state.groupLoadFailed}),live:{mode:state.liveConnection?'live':(state.autoRefreshMinutes?'interval':'off'),connection:state.liveConnection?(pipeline?.state || 'idle'):'off'}}),null,2);
+  const liveness=state.liveConnection && pipeline ? pipeline.liveness() : null;
+  return JSON.stringify(diagnosticLog.snapshot({version:manifest.version_name || manifest.version || '1.6.6.3',language:getLocale(),theme:state.theme,view:state.viewMode,counts:{friends:state.friends.length,instances:state.instances.length,notifications:notifications?.rows.length || 0},groups:summarizeGroupInstances(state.instances,{pending:state.instanceRetries,attempts:state.groupDetailAttempts,limit:CONFIG.MAX_GROUP_INSTANCE_DETAILS,listFailed:state.groupLoadFailed}),live:{mode:state.liveConnection?'live':(state.autoRefreshMinutes?'interval':'off'),connection:state.liveConnection?(pipeline?.state || 'idle'):'off',messages:liveness?.messagesReceived ?? 0,lastMessageAgeSec:liveness?.lastMessageAgeMs == null ? null : Math.round(liveness.lastMessageAgeMs / 1000)}}),null,2);
 }
 async function copyDiagnostics() {
   try { await navigator.clipboard.writeText(diagnosticText()); showActionToast(t('診断情報をコピーしました。')); }
@@ -3154,10 +3155,16 @@ function startPendingGroupRefresh() {
 // Rebuild the instance entries from the current friend snapshot and the
 // cached Group instance summaries, preserving details already fetched
 // for surviving entries (the same merge refreshGroupDataInBackground
-// applies after its own rebuild).
+// applies after its own rebuild). This rebuild only runs on live paths
+// (the live flush and the reconnect re-read), where no load() refreshes
+// the 30-second Group summary cache; it therefore reads the last
+// fetched summaries (getLastGroupInstances) instead of the strict
+// fresh-only read, so a friendless Group card cannot vanish purely
+// because the cache aged out — the same lifecycle the other modes get
+// from every load refetching the summaries.
 function rebuildInstancesFromCurrentData() {
   if (!state.user) return;
-  const groupInstances = repository.getCachedGroupInstances(state.user.id);
+  const groupInstances = repository.getLastGroupInstances(state.user.id);
   const previous = new Map(state.instances.map(entry => [entry.location, entry]));
   const built = buildLocations(
     createFriendLocationMap(state.friends),
@@ -3183,6 +3190,11 @@ function rebuildInstancesFromCurrentData() {
 // instance's memory and nowhere else.
 let pipeline = null;
 let pipelineSession = null;
+// Debounced instance-detail refresher for live mode (created with the
+// pipeline session, disposed with it). Instance details are otherwise
+// fetched exactly once, so a friend event touching an instance is the
+// only signal that its occupant snapshot went stale.
+let liveInstanceRefresher = null;
 let pipelineNotificationTimer = null;
 let liveFlushTimer = null;
 let liveFlushPending = false;
@@ -3227,6 +3239,7 @@ function stopPipeline() {
   liveFlushPending = false;
   pendingLiveChanges.clear();
   stopLiveFallback();
+  if (liveInstanceRefresher) { liveInstanceRefresher.dispose(); liveInstanceRefresher = null; }
   pipelineSession = null;
   if (pipeline) { pipeline.close(); pipeline = null; }
 }
@@ -3245,6 +3258,12 @@ function startPipeline() {
   });
   pipeline = client;
   pipelineSession = session;
+  liveInstanceRefresher = createTrailingScheduler({
+    run: (location) => { void refreshLiveInstanceDetails(session, location); },
+    debounceMs: CONFIG.LIVE_INSTANCE_REFRESH_DEBOUNCE_MS,
+    minIntervalMs: CONFIG.LIVE_INSTANCE_REFRESH_MIN_INTERVAL_MS,
+    maxWaitMs: CONFIG.LIVE_INSTANCE_REFRESH_MAX_WAIT_MS,
+  });
   client.connect();
 }
 
@@ -3258,11 +3277,23 @@ function pipelineSessionIsCurrent(session) {
 function handlePipelineEvent(session, type, content) {
   if (!pipelineSessionIsCurrent(session)) return;
   if (isPipelineNotificationEvent(type)) { scheduleNotificationReload(); return; }
+  // The instance the friend is leaving is only knowable before the
+  // event is applied; capture it so its detail snapshot (occupant
+  // list + reported count) can be refreshed too, not just the one
+  // being joined.
+  const parsedEvent = pipelineEventUser(content);
+  const beforeRow = parsedEvent
+    ? state.onlineFriends.find((friend) => friend?.id === parsedEvent.userId)
+    : null;
+  const beforeLocation = beforeRow ? resolveFriendLocation(beforeRow) : '';
   const result = applyPipelineFriendEvent({
     onlineFriends: state.onlineFriends,
     offlineFriendIds: Array.isArray(state.user?.offlineFriends) ? state.user.offlineFriends : [],
   }, type, content);
   if (!result.changed) return;
+  touchLiveInstance(beforeLocation);
+  const afterLocation = result.user ? resolveFriendLocation(result.user) : '';
+  if (afterLocation !== beforeLocation) touchLiveInstance(afterLocation);
   state.onlineFriends = result.onlineFriends;
   if (state.user && Array.isArray(state.user.offlineFriends)) state.user.offlineFriends = result.offlineFriendIds;
   if (result.user && result.kind !== 'delete') {
@@ -3274,6 +3305,49 @@ function handlePipelineEvent(session, type, content) {
   if (result.kind === 'delete') state.offlineProfiles.delete(result.userId);
   pendingLiveChanges.set(result.userId, result.kind);
   scheduleLiveRender();
+}
+
+// Instance details are fetched once (hydration) and never refreshed,
+// so without this the occupant list and reported count on a card
+// freeze at first fetch: a departed friend's icon lingers and the
+// count never drops until a manual reload. A friend event touching
+// the instance is the signal to refetch just that instance's details
+// (forced, bypassing the 30-second instance cache), debounced and
+// spaced by the trailing scheduler created with the pipeline session.
+// Only locations that resolve to a real instance are eligible.
+function touchLiveInstance(location) {
+  if (!liveInstanceRefresher || !location) return;
+  if (location === 'offline' || location === 'private') return;
+  liveInstanceRefresher.request(location);
+}
+
+async function refreshLiveInstanceDetails(session, location) {
+  if (!pipelineSessionIsCurrent(session)) return;
+  if (state.loading || repository.disposed) return;
+  const entry = getCurrentInstanceEntry(location);
+  // Only refresh details hydration already loaded: the first fetch
+  // (and its visibility/budget discipline for Group instances) stays
+  // hydration's job, and Private entries are never fetched at all.
+  if (!entry || entry.permission === PERMISSIONS.PRIVATE || !entry.instanceDetailsLoaded) return;
+  const dataRepository = repository;
+  const generation = state.loadGeneration;
+  let data;
+  try {
+    data = await dataRepository.fetchInstance(location, { force: true });
+  } catch (error) {
+    if (!pipelineSessionIsCurrent(session) || error?.name === 'AbortError') return;
+    if (error?.status === 401) { handleSessionExpired(); return; }
+    // A failed refetch keeps the old details untouched (no blanking).
+    diagnosticLog.record('instance-details', error, { path: '/instances/{world}/{instance}', method: 'GET' });
+    return;
+  }
+  if (!pipelineSessionIsCurrent(session) || generation !== state.loadGeneration) return;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+  const currentEntry = getCurrentInstanceEntry(location);
+  if (!currentEntry) return;
+  mergeInstanceData(currentEntry, data);
+  currentEntry.instanceFetchFailed = false;
+  replaceCardInDom(currentEntry);
 }
 
 // Events during a burst coalesce into one rebuild + render. While the

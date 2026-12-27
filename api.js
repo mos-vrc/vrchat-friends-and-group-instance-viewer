@@ -684,6 +684,23 @@ export class DataRepository {
     return Array.isArray(data.items) ? data.items : [];
   }
 
+  // The last successfully fetched Group instance summaries, including
+  // an expired cache record (bounded by the primary stale cap). The
+  // live rebuild reads through this: in live mode no load() runs to
+  // refresh the 30-second cache, so the strict read above starts
+  // returning [] half a minute after the last fetch and a Group card
+  // with no friends on it would vanish purely because the cache aged
+  // out. In the interval/off modes every load refetches the summaries,
+  // so a card's lifecycle there never depends on that TTL; this read
+  // gives live mode the same lifecycle.
+  getLastGroupInstances(userId) {
+    if (!userId || userId !== this.currentUserId || !this.groupInstancesCache) return [];
+    const data = this.groupInstancesCache.get()
+      ?? this.groupInstancesCache.getStale(CONFIG.PRIMARY_STALE_MAX_AGE_MS);
+    if (!data || data.userId !== userId) return [];
+    return Array.isArray(data.items) ? data.items : [];
+  }
+
   getCachedInstance(location) {
     return this.instanceCache?.get(location, CONFIG.INSTANCE_CACHE_TTL_MS) ?? null;
   }

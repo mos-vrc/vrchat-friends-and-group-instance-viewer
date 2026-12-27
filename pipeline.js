@@ -189,6 +189,60 @@ export function createWebLockManager(name = 'vrc-dashboard-addon-pipeline') {
   };
 }
 
+// Trailing scheduler for event-driven follow-up work (used by the app
+// to refresh instance details a friend event touched). Requests for
+// the same key coalesce: a burst settles into one run after
+// `debounceMs` of quiet, runs for a key are spaced at least
+// `minIntervalMs` apart (a request inside the spacing is deferred to
+// the spacing boundary, never dropped), and a continuous burst cannot
+// defer a run past `maxWaitMs` from its first request. Timing is
+// injected so tests can drive it with fake timers.
+export function createTrailingScheduler({
+  run,
+  debounceMs = 2500,
+  minIntervalMs = 15000,
+  maxWaitMs = 10000,
+  setTimeoutFn = (fn, ms) => setTimeout(fn, ms),
+  clearTimeoutFn = (id) => clearTimeout(id),
+  now = () => Date.now(),
+} = {}) {
+  if (typeof run !== 'function') throw new Error('A run callback is required.');
+  const entries = new Map();
+  const entryFor = (key) => {
+    let entry = entries.get(key);
+    if (!entry) {
+      entry = { firstAt: 0, lastRunAt: Number.NEGATIVE_INFINITY, timer: null };
+      entries.set(key, entry);
+    }
+    return entry;
+  };
+  return {
+    request(key) {
+      if (typeof key !== 'string' || !key) return;
+      const entry = entryFor(key);
+      const t = now();
+      if (!entry.firstAt) entry.firstAt = t;
+      const fireAt = Math.max(
+        Math.min(t + debounceMs, entry.firstAt + maxWaitMs),
+        entry.lastRunAt + minIntervalMs,
+      );
+      if (entry.timer !== null) clearTimeoutFn(entry.timer);
+      entry.timer = setTimeoutFn(() => {
+        entry.timer = null;
+        entry.firstAt = 0;
+        entry.lastRunAt = now();
+        run(key);
+      }, Math.max(0, fireAt - t));
+    },
+    dispose() {
+      for (const entry of entries.values()) {
+        if (entry.timer !== null) clearTimeoutFn(entry.timer);
+      }
+      entries.clear();
+    },
+  };
+}
+
 export class PipelineClient {
   constructor({
     fetchToken,
@@ -214,6 +268,14 @@ export class PipelineClient {
     this.state = 'idle';
     this.token = null;
     this.socket = null;
+    // Liveness bookkeeping for diagnostics: the WebSocket protocol
+    // gives page code no ping/pong visibility, so the only signal
+    // that an `open` socket is actually alive is messages arriving.
+    // These counters are how "open but silent for a long time" is
+    // told apart from "open and flowing". Counts and timestamps only;
+    // never message content.
+    this.messagesReceived = 0;
+    this.lastMessageAt = null;
     this.running = false;
     this.failures = 0;
     this.fastFailures = 0;
@@ -225,6 +287,17 @@ export class PipelineClient {
   }
 
   hasToken() { return typeof this.token === 'string' && this.token.length > 0; }
+
+  // Snapshot for diagnostics: how many messages this client has
+  // received, and how long since the most recent one (stamped at
+  // open, so the age is defined even before the first message).
+  // null age means the socket has never opened.
+  liveness() {
+    return {
+      messagesReceived: this.messagesReceived,
+      lastMessageAgeMs: this.lastMessageAt !== null ? Math.max(0, this.now() - this.lastMessageAt) : null,
+    };
+  }
 
   setState(next) {
     if (this.state === next) return;
@@ -335,6 +408,7 @@ export class PipelineClient {
       if (!this.running || this.socket !== socket) return;
       this.cancelHandshakeTimer();
       this.openedAt = this.now();
+      this.lastMessageAt = this.openedAt;
       this.setState('open');
       const reconnected = this.openedOnce;
       this.openedOnce = true;
@@ -342,6 +416,8 @@ export class PipelineClient {
     };
     socket.onmessage = (event) => {
       if (!this.running || this.socket !== socket) return;
+      this.messagesReceived += 1;
+      this.lastMessageAt = this.now();
       const message = parsePipelineMessage(event?.data);
       if (message) this.onEvent(message.type, message.content);
     };

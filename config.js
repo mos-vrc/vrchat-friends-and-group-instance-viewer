@@ -35,6 +35,17 @@ export const CONFIG = Object.freeze({
   // While another dashboard tab owns the pipeline lock, re-check on this
   // slow interval instead of connecting a second socket.
   PIPELINE_LOCK_RETRY_MS: 30 * 1000,
+  // Event-driven instance detail refresh under ライブ更新. Instance
+  // details are otherwise fetched once and never refreshed, so a
+  // friend-location event touching an already-loaded instance schedules
+  // one forced refetch of just that instance: requests for the same
+  // instance coalesce over the debounce window, runs are spaced by at
+  // least the minimum interval, and a continuous burst cannot defer a
+  // run past the maximum wait. See pipeline.js
+  // (createTrailingScheduler) and app.js (refreshLiveInstanceDetails).
+  LIVE_INSTANCE_REFRESH_DEBOUNCE_MS: 2500,
+  LIVE_INSTANCE_REFRESH_MIN_INTERVAL_MS: 15 * 1000,
+  LIVE_INSTANCE_REFRESH_MAX_WAIT_MS: 10 * 1000,
   LOGIN_URL: 'https://vrchat.com/login',
   WORLD_PAGE_BASE: 'https://vrchat.com/home/world',
   AVATAR_PAGE_BASE: 'https://vrchat.com/home/avatar',
