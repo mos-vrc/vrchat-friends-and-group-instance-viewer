@@ -42,14 +42,39 @@ export function isPipelineNotificationEvent(type) {
 // Friend events arrive in two shapes: the user object itself
 // (friend-online / friend-active / friend-location / friend-offline) and
 // a {userId, user} envelope (friend-add / friend-delete / friend-update).
+//
+// Some envelopes carry presence fields next to the nested user object
+// (the documented friend-active shape puts `platform` only on the
+// envelope; friend-online also carries `location` there). A row built
+// from the event alone — a friend who was offline at fetch time has no
+// stored row to inherit from — would otherwise miss the very inputs a
+// REST-built row always carries, so a website arrival escaped the
+// website classification and rendered as Unknown. Fill only the fields
+// the user object itself lacks; its own values always win, and the
+// payload object is never mutated.
+const ENVELOPE_PRESENCE_FIELDS = Object.freeze(['platform', 'location', 'travelingToLocation']);
+
+function backfillEnvelopePresence(content, user) {
+  if (!user || content === user) return user;
+  let filled = null;
+  for (const field of ENVELOPE_PRESENCE_FIELDS) {
+    if (user[field] === undefined && content[field] !== undefined) {
+      if (!filled) filled = { ...user };
+      filled[field] = content[field];
+    }
+  }
+  return filled || user;
+}
+
 export function pipelineEventUser(content) {
   if (!content || typeof content !== 'object') return null;
-  const user = content.user && typeof content.user === 'object'
+  const rawUser = content.user && typeof content.user === 'object'
     ? content.user
     : (typeof content.id === 'string' ? content : null);
-  const userId = typeof content.userId === 'string' ? content.userId : (user?.id || '');
+  const userId = typeof content.userId === 'string' ? content.userId : (rawUser?.id || '');
   if (!USER_ID_PATTERN.test(userId)) return null;
-  return { userId, user: user && user.id === userId ? user : null };
+  const user = rawUser && rawUser.id === userId ? backfillEnvelopePresence(content, rawUser) : null;
+  return { userId, user };
 }
 
 // Overlay an event's user object onto the stored friend row. Only fields
