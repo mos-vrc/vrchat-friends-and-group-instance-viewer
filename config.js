@@ -46,6 +46,22 @@ export const CONFIG = Object.freeze({
   LIVE_INSTANCE_REFRESH_DEBOUNCE_MS: 2500,
   LIVE_INSTANCE_REFRESH_MIN_INTERVAL_MS: 15 * 1000,
   LIVE_INSTANCE_REFRESH_MAX_WAIT_MS: 10 * 1000,
+  // Event-driven group-name resolution under ライブ更新. The load-time
+  // name pass only runs when load() runs, which a healthy live session
+  // never does again, so live rebuilds schedule the same pass for
+  // entries whose group name is still missing. Scheduling coalesces
+  // like the instance-detail refresh above, and a group is fetched
+  // only while its name is unresolved (resolved names are kept for
+  // the session), so request volume scales with the number of
+  // distinct groups encountered, not with friend moves. A failed
+  // lookup (429 included) retries with exponential backoff up to a
+  // bounded attempt count instead of being dropped silently.
+  LIVE_GROUP_NAME_DEBOUNCE_MS: 2500,
+  LIVE_GROUP_NAME_MIN_INTERVAL_MS: 15 * 1000,
+  LIVE_GROUP_NAME_MAX_WAIT_MS: 10 * 1000,
+  LIVE_GROUP_NAME_RETRY_BASE_MS: 60 * 1000,
+  LIVE_GROUP_NAME_RETRY_MAX_MS: 15 * 60 * 1000,
+  LIVE_GROUP_NAME_MAX_ATTEMPTS: 5,
   LOGIN_URL: 'https://vrchat.com/login',
   WORLD_PAGE_BASE: 'https://vrchat.com/home/world',
   AVATAR_PAGE_BASE: 'https://vrchat.com/home/avatar',

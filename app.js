@@ -3195,6 +3195,22 @@ let pipelineSession = null;
 // fetched exactly once, so a friend event touching an instance is the
 // only signal that its occupant snapshot went stale.
 let liveInstanceRefresher = null;
+// Group-name resolution for live mode. The load-time pass only runs
+// when load() runs, which a healthy live session never does again, so
+// Group cards born from friend events kept the グループ名取得中…
+// placeholder until the next manual refresh. Live rebuilds schedule
+// the same pass through a trailing scheduler (a burst of moves
+// coalesces into one pass), gated per group by the retry bookkeeping
+// below. Created and disposed with the pipeline session, so the other
+// modes never see it.
+let liveGroupNameScheduler = null;
+let liveGroupNameRetryTimer = null;
+// groupId -> { failures, nextRetryAt } for lookups that failed under
+// live mode. Success deletes the record; failures retry with
+// exponential backoff up to a bounded attempt count, then leave the
+// group to a future load() pass like every other mode.
+const liveGroupNameAttempts = new Map();
+const LIVE_GROUP_NAME_KEY = 'group-names';
 let pipelineNotificationTimer = null;
 let liveFlushTimer = null;
 let liveFlushPending = false;
@@ -3240,6 +3256,9 @@ function stopPipeline() {
   pendingLiveChanges.clear();
   stopLiveFallback();
   if (liveInstanceRefresher) { liveInstanceRefresher.dispose(); liveInstanceRefresher = null; }
+  if (liveGroupNameScheduler) { liveGroupNameScheduler.dispose(); liveGroupNameScheduler = null; }
+  if (liveGroupNameRetryTimer) { clearTimeout(liveGroupNameRetryTimer); liveGroupNameRetryTimer = null; }
+  liveGroupNameAttempts.clear();
   pipelineSession = null;
   if (pipeline) { pipeline.close(); pipeline = null; }
 }
@@ -3263,6 +3282,12 @@ function startPipeline() {
     debounceMs: CONFIG.LIVE_INSTANCE_REFRESH_DEBOUNCE_MS,
     minIntervalMs: CONFIG.LIVE_INSTANCE_REFRESH_MIN_INTERVAL_MS,
     maxWaitMs: CONFIG.LIVE_INSTANCE_REFRESH_MAX_WAIT_MS,
+  });
+  liveGroupNameScheduler = createTrailingScheduler({
+    run: () => { void runLiveGroupNamePass(session); },
+    debounceMs: CONFIG.LIVE_GROUP_NAME_DEBOUNCE_MS,
+    minIntervalMs: CONFIG.LIVE_GROUP_NAME_MIN_INTERVAL_MS,
+    maxWaitMs: CONFIG.LIVE_GROUP_NAME_MAX_WAIT_MS,
   });
   client.connect();
 }
@@ -3350,6 +3375,98 @@ async function refreshLiveInstanceDetails(session, location) {
   replaceCardInDom(currentEntry);
 }
 
+// Called after every live-triggered rebuild (the event flush and the
+// reconnect re-read). Schedules the shared name-resolution pass only
+// when some entry still lacks its group name; resolved names are
+// preserved by the rebuilds themselves, so in the steady state this
+// never even reaches the scheduler.
+function scheduleLiveGroupNameResolution() {
+  if (!liveGroupNameScheduler) return;
+  if (!state.instances.some((entry) => entry.groupId && !entry.groupName)) return;
+  liveGroupNameScheduler.request(LIVE_GROUP_NAME_KEY);
+}
+
+function liveGroupNameWorkPending() {
+  return state.instances.some((entry) => {
+    if (!entry.groupId || entry.groupName) return false;
+    const record = liveGroupNameAttempts.get(entry.groupId);
+    return !record || record.failures < CONFIG.LIVE_GROUP_NAME_MAX_ATTEMPTS;
+  });
+}
+
+async function runLiveGroupNamePass(session) {
+  if (!pipelineSessionIsCurrent(session)) return;
+  if (state.loading || repository.disposed) return;
+  if (document.hidden) {
+    // Lookups wait for a visible tab, like the load-time pass; the
+    // wake-up keeps the retry alive across the hidden period.
+    scheduleLiveGroupNameRetry(session, CONFIG.LIVE_GROUP_NAME_RETRY_BASE_MS);
+    return;
+  }
+  const dataRepository = repository;
+  const generation = state.loadGeneration;
+  const isCurrent = () => pipelineSessionIsCurrent(session) && generation === state.loadGeneration;
+  const now = Date.now();
+  const unresolved = new Set(
+    state.instances
+      .filter((entry) => entry.groupId && !entry.groupName)
+      .map((entry) => entry.groupId),
+  );
+  // Groups resolved elsewhere meanwhile (a load() pass, an instance
+  // payload) or whose cards are gone no longer need bookkeeping.
+  for (const groupId of [...liveGroupNameAttempts.keys()]) {
+    if (!unresolved.has(groupId)) liveGroupNameAttempts.delete(groupId);
+  }
+  const due = new Set([...unresolved].filter((groupId) => {
+    const record = liveGroupNameAttempts.get(groupId);
+    return !record || (record.failures < CONFIG.LIVE_GROUP_NAME_MAX_ATTEMPTS && record.nextRetryAt <= now);
+  }));
+  if (due.size) {
+    await resolveMissingGroupNames(dataRepository, isCurrent, {
+      onlyGroupIds: due,
+      onOutcome: (groupId, resolved) => {
+        if (resolved) { liveGroupNameAttempts.delete(groupId); return; }
+        const record = liveGroupNameAttempts.get(groupId) || { failures: 0, nextRetryAt: 0 };
+        record.failures += 1;
+        record.nextRetryAt = Date.now() + Math.min(
+          CONFIG.LIVE_GROUP_NAME_RETRY_BASE_MS * 2 ** (record.failures - 1),
+          CONFIG.LIVE_GROUP_NAME_RETRY_MAX_MS,
+        );
+        liveGroupNameAttempts.set(groupId, record);
+      },
+    });
+  }
+  if (!isCurrent()) return;
+  scheduleLiveGroupNameRetry(session);
+}
+
+// Wake the scheduler when the earliest backed-off group becomes due,
+// so a failed lookup is retried even if no further friend event ever
+// touches the card. Passes are spaced by the scheduler and per-group
+// by the backoff, and attempts are capped, so this can never spin.
+function scheduleLiveGroupNameRetry(session, delayOverrideMs = null) {
+  if (liveGroupNameRetryTimer) { clearTimeout(liveGroupNameRetryTimer); liveGroupNameRetryTimer = null; }
+  if (!pipelineSessionIsCurrent(session)) return;
+  if (!liveGroupNameWorkPending()) return;
+  let delay = delayOverrideMs;
+  if (delay === null) {
+    const now = Date.now();
+    let earliest = Infinity;
+    for (const [groupId, record] of liveGroupNameAttempts) {
+      if (record.failures >= CONFIG.LIVE_GROUP_NAME_MAX_ATTEMPTS) continue;
+      const stillUnresolved = state.instances.some((entry) => entry.groupId === groupId && !entry.groupName);
+      if (stillUnresolved) earliest = Math.min(earliest, record.nextRetryAt);
+    }
+    if (!Number.isFinite(earliest)) return;
+    delay = Math.max(0, earliest - now);
+  }
+  liveGroupNameRetryTimer = setTimeout(() => {
+    liveGroupNameRetryTimer = null;
+    if (!pipelineSessionIsCurrent(session)) return;
+    liveGroupNameScheduler?.request(LIVE_GROUP_NAME_KEY);
+  }, delay);
+}
+
 // Events during a burst coalesce into one rebuild + render. While the
 // tab is hidden the state still updates, but the render waits for the
 // tab to become visible again.
@@ -3370,6 +3487,7 @@ function flushLiveRender() {
   liveAnimator.capture();
   rebuildDisplayedFriends();
   rebuildInstancesFromCurrentData();
+  scheduleLiveGroupNameResolution();
   render({ resetScroll: false });
   const highlightKeys = [];
   for (const [userId, kind] of changes) {
@@ -3403,6 +3521,7 @@ async function refreshFriendsAfterPipelineOpen(session) {
     state.dataFromCache = Boolean(session.dataRepository.usedStaleFallback);
     rebuildDisplayedFriends();
     rebuildInstancesFromCurrentData();
+    scheduleLiveGroupNameResolution();
     render({ resetScroll: false });
     updateLoadedAtLabel();
   } catch (error) {
@@ -3592,6 +3711,52 @@ function updateBackToTop(){
   button.hidden=elements.list.scrollTop<Math.max(200,elements.list.clientHeight/2);
 }
 
+// The one pass that turns groupIds on instance entries into names
+// (GET /groups/{id} through the repository, fanned out to every entry
+// of the group). load() runs it at the end of
+// refreshGroupDataInBackground; ライブ更新 runs it through the live
+// scheduler further up for entries a live rebuild left unresolved.
+// A group is only fetched while some entry still lacks its name —
+// resolved names ride along on every rebuild — so lookups scale with
+// distinct groups, never with friend moves. `onlyGroupIds` (a Set)
+// restricts the pass to a subset (the live backoff gate) and
+// `onOutcome(groupId, resolved)` reports each lookup for the live
+// retry bookkeeping; both default to the plain load behaviour.
+async function resolveMissingGroupNames(dataRepository, isCurrent, {onlyGroupIds = null, onOutcome = null} = {}) {
+  const missingGroupIds = [...new Set(
+    state.instances
+      .filter((entry) => entry.groupId && !entry.groupName)
+      .map((entry) => entry.groupId),
+  )]
+    .filter((groupId) => !onlyGroupIds || onlyGroupIds.has(groupId))
+    .slice(0, CONFIG.MAX_GROUP_LOOKUPS);
+
+  // Group name lookups are deliberately fire-and-update. Do not keep the
+  // whole UI in a loading state while up to 100 group requests run.
+  await mapWithConcurrency(
+    missingGroupIds,
+    async (groupId) => {
+      if (!isCurrent()) return;
+      const group = await dataRepository.fetchGroup(groupId);
+      if (!isCurrent()) return;
+      const id = group?.groupId || group?.id;
+      const name = group?.name || group?.shortCode || '';
+      if (!id || !name) { onOutcome?.(groupId, false); return; }
+
+      // A single VRChat Group can have multiple active instances. The lookup
+      // is deduplicated by groupId, so fan the resolved name out to every
+      // matching instance instead of updating only the first card.
+      const matchingEntries = state.instances.filter((candidate) => candidate.groupId === id);
+      matchingEntries.forEach((entry) => {
+        entry.groupName = name;
+        replaceCardInDom(entry);
+      });
+      onOutcome?.(groupId, true);
+    },
+    CONFIG.GROUP_LOOKUP_CONCURRENCY,
+  );
+}
+
 async function refreshGroupDataInBackground(userId, dataRepository, generation) {
   const current = () => generation === state.loadGeneration && !dataRepository.disposed;
   try {
@@ -3649,36 +3814,7 @@ async function refreshGroupDataInBackground(userId, dataRepository, generation) 
     state.dataFromCache = Boolean(dataRepository.usedStaleFallback);
     updateLoadedAtLabel();
 
-    const missingGroupIds = [...new Set(
-      state.instances
-        .filter((entry) => entry.groupId && !entry.groupName)
-        .map((entry) => entry.groupId),
-    )].slice(0, CONFIG.MAX_GROUP_LOOKUPS);
-
-    // Group name lookups are deliberately fire-and-update. Do not keep the
-    // whole UI in a loading state while up to 100 group requests run.
-    await mapWithConcurrency(
-      missingGroupIds,
-      async (groupId) => {
-        if (!current()) return;
-        const group = await dataRepository.fetchGroup(groupId);
-        if (!current()) return;
-        const id = group?.groupId || group?.id;
-        const name = group?.name || group?.shortCode || '';
-        if (!id || !name) return;
-
-        // A single VRChat Group can have multiple active instances. The lookup
-        // is deduplicated by groupId, so fan the resolved name out to every
-        // matching instance instead of updating only the first card.
-        const matchingEntries = state.instances.filter((candidate) => candidate.groupId === id);
-        if (!matchingEntries.length) return;
-        matchingEntries.forEach((entry) => {
-          entry.groupName = name;
-          replaceCardInDom(entry);
-        });
-      },
-      CONFIG.GROUP_LOOKUP_CONCURRENCY,
-    );
+    await resolveMissingGroupNames(dataRepository, current);
   } catch (error) {
     if (!current() || error?.name === 'AbortError') return;
     if (error?.status === 401) throw error;
