@@ -3237,8 +3237,19 @@ function startLiveFallback() {
     void load({ reason: 'automatic' });
   };
   // One immediate catch-up refresh (the gap since the socket dropped
-  // is unknown), then the slowest existing interval cadence.
-  tick();
+  // is unknown), then the slowest existing interval cadence. The
+  // catch-up is skipped when a load just completed: load() restarts
+  // the pipeline at its end, and a client that re-degrades at once
+  // (the Web Lock is held by another dashboard tab, or contention
+  // keeps killing the socket) re-enters this function with the
+  // fallback timer already cleared by that load's stopPipeline().
+  // An unconditional catch-up would then fire the next load in the
+  // same second, spinning loads back to back for as long as the
+  // degraded condition lasts — and the "auto-updating" toast each
+  // load raises (delay: 0) would never be replaced for long enough
+  // to disappear. Fresh data needs no catch-up; the interval below
+  // still polls at the fallback cadence.
+  if (!state.lastLoadedAt || Date.now() - state.lastLoadedAt >= LIVE_FALLBACK_MS) tick();
   liveFallbackTimer = setInterval(tick, LIVE_FALLBACK_MS);
 }
 
