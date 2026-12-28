@@ -224,7 +224,16 @@ export function friendStateText(friend) {
   if (onlineStatusInfo(friend).className === ONLINE_STATUS.WEBSITE.className) {
     return ONLINE_STATUS.WEBSITE.label;
   }
-  return permissionLabel(classifyPermission(resolveFriendLocation(friend)));
+  const permission = classifyPermission(resolveFriendLocation(friend));
+  // The same location shape is reported for friends who are active
+  // outside a world on other platforms (e.g. the mobile app): the status
+  // says online while the location stays "offline". Showing the
+  // location-derived "Offline" next to a green dot contradicts the
+  // status, so use the activity-state label, like the website case.
+  if (permission === PERMISSIONS.OFFLINE && friendIsOnline(friend)) {
+    return onlineStatusInfo(friend).label;
+  }
+  return permissionLabel(permission);
 }
 
 export function friendIsOnline(friend) {

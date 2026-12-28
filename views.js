@@ -66,7 +66,9 @@ export function createViews({
       ? 'OtherPlatform'
       : isPrivate
         ? 'Private'
-        : permissionLabel(permission);
+        : permission === PERMISSIONS.OFFLINE && friendIsOnline(friend)
+          ? status.label
+          : permissionLabel(permission);
 
     return `
     <div class="friend-sidebar-location-thumb" title="${escapeHtml(locationTitle)}">
@@ -316,7 +318,9 @@ export function createViews({
       ? 'OtherPlatform'
       : isPrivate
         ? 'Private'
-        : permissionLabel(permission);
+        : permission === PERMISSIONS.OFFLINE && friendIsOnline(friend)
+          ? status.label
+          : permissionLabel(permission);
     const simpleCountText = !isWebsite && !isPrivate && countText ? countText : '';
     const thumbOverlay = `
     <div class="friend-location-thumb-simple-meta">
@@ -334,7 +338,7 @@ export function createViews({
       ? `<span class="friend-state friend-location-permission ${permissionClass}">OtherPlatform</span>`
       : isPrivate
         ? `<span class="friend-state friend-location-permission ${permissionClass}">Private</span>`
-        : `<span class="friend-state friend-location-permission ${permissionClass}">${escapeHtml(permissionLabel(permission))}</span>${region ? `<span class="friend-location-region">${escapeHtml(region)}</span>` : ''}${countText ? lt`<span class="friend-location-count" title="フレンド数 / 参加人数 / 最大人数">${escapeHtml(countText)}</span>` : ''}`;
+        : `<span class="friend-state friend-location-permission ${permissionClass}">${escapeHtml(permission === PERMISSIONS.OFFLINE && friendIsOnline(friend) ? status.label : permissionLabel(permission))}</span>${region ? `<span class="friend-location-region">${escapeHtml(region)}</span>` : ''}${countText ? lt`<span class="friend-location-count" title="フレンド数 / 参加人数 / 最大人数">${escapeHtml(countText)}</span>` : ''}`;
 
 
     const locationName = launchUrl
