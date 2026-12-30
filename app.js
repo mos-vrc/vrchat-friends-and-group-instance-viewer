@@ -32,7 +32,7 @@ import { CONFIG, PERMISSIONS, SORTS, TABS } from "./config.js";
 import { captureStableView, restoreStableView } from "./view-position.js";
 import { JsonStorage } from "./storage.js";
 import { DataRepository, VrchatApiClient } from "./api.js";
-import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager, createTrailingScheduler, pipelineEventUser, liveLocationHighlightLocations } from "./pipeline.js";
+import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager, createTrailingScheduler, pipelineEventUser, liveChangedLocationKeys } from "./pipeline.js";
 import { createLiveAnimator } from "./live-anim.js";
 import { InstanceHydrationController } from "./hydration.js";
 import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, focusEntryMatches, friendFocusTarget, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, pickUserIconUrl, resolveFriendLocation, sidebarStatusToggleAllows, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
@@ -3284,10 +3284,11 @@ let pipelineNotificationTimer = null;
 let liveFlushTimer = null;
 let liveFlushPending = false;
 // Friend changes applied since the last live flush, for the animator:
-// userId -> { kind, wasOnline, beforeLocation, isOnline, afterLocation }.
-// The before/after pair is what limits the location highlight to real
-// moves and arrivals (liveLocationHighlightLocations). Consumed (and
-// cleared) by flushLiveRender.
+// userId -> { kind }. The friend rows glow from this set; the location
+// glow is decided on the display side in flushLiveRender (rendered
+// participant sets before/after, liveChangedLocationKeys), so no
+// before/after location pair is kept here. Consumed (and cleared) by
+// flushLiveRender.
 const pendingLiveChanges = new Map();
 const liveAnimator = createLiveAnimator({ containers: [elements.list, elements.friendList] });
 // While the pipeline is degraded (another tab owns the connection, or
@@ -3355,7 +3356,7 @@ function startPipeline() {
     fetchToken: () => dataRepository.api.fetchAuthToken(),
     lockManager: createWebLockManager(),
     onEvent: (type, content) => handlePipelineEvent(session, type, content),
-    onOpen: () => { void refreshFriendsAfterPipelineOpen(session); },
+    onOpen: (reconnected) => { void refreshFriendsAfterPipelineOpen(session); },
     onStateChange: (next) => handlePipelineStateChange(session, next),
   });
   pipeline = client;
@@ -3411,26 +3412,13 @@ function handlePipelineEvent(session, type, content) {
     try { session.dataRepository.cacheFriendProfiles([result.user]); } catch {}
   }
   if (result.kind === 'delete') state.offlineProfiles.delete(result.userId);
-  // Animator bookkeeping: capture the after end from the applied
-  // lists (the before end was captured above, before the event was
-  // applied). Events for the same friend inside one flush window
-  // coalesce into the first "before" and the latest "after", which
-  // is exactly the net move the flush is about to render.
-  const afterRow = result.onlineFriends.find((friend) => friend?.id === result.userId) || null;
+  // Animator bookkeeping: the flush only needs to know WHICH friends
+  // changed (their rows glow). The location glow is decided on the
+  // display side in flushLiveRender from the rendered participant
+  // sets, so no before/after location pair is kept here.
   const pending = pendingLiveChanges.get(result.userId);
-  if (pending) {
-    pending.kind = result.kind;
-    pending.isOnline = Boolean(afterRow);
-    pending.afterLocation = afterRow ? resolveFriendLocation(afterRow) : '';
-  } else {
-    pendingLiveChanges.set(result.userId, {
-      kind: result.kind,
-      wasOnline: Boolean(beforeRow),
-      beforeLocation,
-      isOnline: Boolean(afterRow),
-      afterLocation: afterRow ? resolveFriendLocation(afterRow) : '',
-    });
-  }
+  if (pending) pending.kind = result.kind;
+  else pendingLiveChanges.set(result.userId, { kind: result.kind });
   scheduleLiveRender();
 }
 
@@ -3578,6 +3566,33 @@ function scheduleLiveRender() {
   liveFlushTimer = setTimeout(flushLiveRender, 50);
 }
 
+// The participant sets the current view actually renders, keyed by
+// location: for every rendered location element, the user ids whose
+// faces are on screen inside it (their profile buttons carry
+// data-user-detail). Nested elements for the same location (the
+// Private section and its card) merge into one set. This is the
+// display-side input for the location glow (2.1.0.14): flushLiveRender
+// diffs the sets from before and after its re-render, so an entry
+// glows exactly when the faces it shows changed — a change filtered
+// out of the current tab never reaches the screen and never glows.
+function renderedLocationUserSets() {
+  const sets = new Map();
+  for (const root of [elements.list, elements.friendList]) {
+    if (!root) continue;
+    for (const el of root.querySelectorAll('[data-location]')) {
+      const location = el.dataset?.location || '';
+      if (!location) continue;
+      let set = sets.get(location);
+      if (!set) { set = new Set(); sets.set(location, set); }
+      for (const button of el.querySelectorAll('[data-user-detail]')) {
+        const id = button.dataset?.userDetail;
+        if (id) set.add(id);
+      }
+    }
+  }
+  return sets;
+}
+
 function flushLiveRender() {
   liveFlushTimer = null;
   if (!liveFlushPending) return;
@@ -3586,6 +3601,7 @@ function flushLiveRender() {
   if (!state.user || state.loading) { pendingLiveChanges.clear(); return; }
   const changes = [...pendingLiveChanges.entries()];
   pendingLiveChanges.clear();
+  const renderedBefore = renderedLocationUserSets();
   liveAnimator.capture();
   rebuildDisplayedFriends();
   rebuildInstancesFromCurrentData();
@@ -3595,9 +3611,9 @@ function flushLiveRender() {
   for (const [userId, change] of changes) {
     if (change.kind === 'delete') continue;
     highlightKeys.push('friend:' + userId);
-    for (const location of liveLocationHighlightLocations(change)) {
-      highlightKeys.push('location:' + location);
-    }
+  }
+  for (const location of liveChangedLocationKeys(renderedBefore, renderedLocationUserSets())) {
+    highlightKeys.push('location:' + location);
   }
   liveAnimator.play({ highlightKeys });
 }

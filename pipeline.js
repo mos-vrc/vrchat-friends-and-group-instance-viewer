@@ -170,34 +170,36 @@ export function applyPipelineFriendEvent(lists, type, content) {
   }
 }
 
-// Which location entries a friend event may highlight in the live
-// animator. The rule is meaning, not motion: an entry glows only when
-// the friend really arrived at it or moved between entries. Events
-// that leave the friend's location untouched (a friend-update for an
-// off-screen field, a friend-active re-send, a friend-location
-// re-send with the same location) return no locations, so a shared
-// entry like the Private panel no longer flashes for invisible
-// changes. 'private' gets no special case: a genuine move into or
-// out of it glows like any other move, and an unchanged stay does
-// not. The 'offline' pseudo-location never glows (the pre-existing
-// exclusion): arriving from offline highlights the destination, and
-// leaving for offline still highlights the entry left behind.
-export function liveLocationHighlightLocations({ wasOnline = false, isOnline = false, beforeLocation = '', afterLocation = '' } = {}) {
-  const highlightable = (location) => Boolean(location) && location !== 'offline';
-  if (!wasOnline && isOnline) {
-    // New arrival: no previous row at all, or an offline friend
-    // appearing online.
-    return highlightable(afterLocation) ? [afterLocation] : [];
+// Which location entries glow in the live animator. Since 2.1.0.14
+// the decision sits on the display side, as the user directed: the
+// flush captures the participant sets the CURRENT view actually
+// renders for each location (before and after the re-render), and an
+// entry glows only when its displayed faces changed — a member shown
+// on screen arrived or left. A change that only happens in another
+// tab's filtering (a non-Favorite friend moving into Private while
+// the Favorite+ tab is up, where the Private entry renders Favorite
+// faces only) leaves the rendered set untouched and does not glow,
+// even though the underlying friend state really moved. The
+// 'offline' pseudo-location never glows (the pre-existing
+// exclusion); '' (no location) does not either. Inputs are
+// Map<location, Set<userId>>; anything else reads as an empty map.
+export function liveChangedLocationKeys(beforeSets, afterSets) {
+  const before = beforeSets instanceof Map ? beforeSets : new Map();
+  const after = afterSets instanceof Map ? afterSets : new Map();
+  const changed = [];
+  for (const location of new Set([...before.keys(), ...after.keys()])) {
+    if (!location || location === 'offline') continue;
+    const a = before.get(location);
+    const b = after.get(location);
+    const aSize = a && typeof a.size === 'number' ? a.size : 0;
+    const bSize = b && typeof b.size === 'number' ? b.size : 0;
+    if (aSize !== bSize) { changed.push(location); continue; }
+    if (!a || !b) continue;
+    for (const id of a) {
+      if (!b.has(id)) { changed.push(location); break; }
+    }
   }
-  if (wasOnline && beforeLocation !== afterLocation) {
-    // A real move (including leaving for offline, whose arrival side
-    // is the excluded 'offline' / '' and drops out below).
-    const locations = [];
-    if (highlightable(beforeLocation)) locations.push(beforeLocation);
-    if (highlightable(afterLocation)) locations.push(afterLocation);
-    return locations;
-  }
-  return [];
+  return changed;
 }
 
 // Web Locks-backed lock manager: one dashboard tab owns the pipeline.
