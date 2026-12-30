@@ -32,7 +32,7 @@ import { CONFIG, PERMISSIONS, SORTS, TABS } from "./config.js";
 import { captureStableView, restoreStableView } from "./view-position.js";
 import { JsonStorage } from "./storage.js";
 import { DataRepository, VrchatApiClient } from "./api.js";
-import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager, createTrailingScheduler, pipelineEventUser } from "./pipeline.js";
+import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager, createTrailingScheduler, pipelineEventUser, liveLocationHighlightLocations } from "./pipeline.js";
 import { createLiveAnimator } from "./live-anim.js";
 import { InstanceHydrationController } from "./hydration.js";
 import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, focusEntryMatches, friendFocusTarget, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, pickUserIconUrl, resolveFriendLocation, sidebarStatusToggleAllows, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
@@ -3284,7 +3284,10 @@ let pipelineNotificationTimer = null;
 let liveFlushTimer = null;
 let liveFlushPending = false;
 // Friend changes applied since the last live flush, for the animator:
-// userId -> event kind. Consumed (and cleared) by flushLiveRender.
+// userId -> { kind, wasOnline, beforeLocation, isOnline, afterLocation }.
+// The before/after pair is what limits the location highlight to real
+// moves and arrivals (liveLocationHighlightLocations). Consumed (and
+// cleared) by flushLiveRender.
 const pendingLiveChanges = new Map();
 const liveAnimator = createLiveAnimator({ containers: [elements.list, elements.friendList] });
 // While the pipeline is degraded (another tab owns the connection, or
@@ -3408,7 +3411,26 @@ function handlePipelineEvent(session, type, content) {
     try { session.dataRepository.cacheFriendProfiles([result.user]); } catch {}
   }
   if (result.kind === 'delete') state.offlineProfiles.delete(result.userId);
-  pendingLiveChanges.set(result.userId, result.kind);
+  // Animator bookkeeping: capture the after end from the applied
+  // lists (the before end was captured above, before the event was
+  // applied). Events for the same friend inside one flush window
+  // coalesce into the first "before" and the latest "after", which
+  // is exactly the net move the flush is about to render.
+  const afterRow = result.onlineFriends.find((friend) => friend?.id === result.userId) || null;
+  const pending = pendingLiveChanges.get(result.userId);
+  if (pending) {
+    pending.kind = result.kind;
+    pending.isOnline = Boolean(afterRow);
+    pending.afterLocation = afterRow ? resolveFriendLocation(afterRow) : '';
+  } else {
+    pendingLiveChanges.set(result.userId, {
+      kind: result.kind,
+      wasOnline: Boolean(beforeRow),
+      beforeLocation,
+      isOnline: Boolean(afterRow),
+      afterLocation: afterRow ? resolveFriendLocation(afterRow) : '',
+    });
+  }
   scheduleLiveRender();
 }
 
@@ -3570,12 +3592,12 @@ function flushLiveRender() {
   scheduleLiveGroupNameResolution();
   render({ resetScroll: false });
   const highlightKeys = [];
-  for (const [userId, kind] of changes) {
-    if (kind === 'delete') continue;
+  for (const [userId, change] of changes) {
+    if (change.kind === 'delete') continue;
     highlightKeys.push('friend:' + userId);
-    const friend = state.friendIndex.get(userId);
-    const location = friend && friendIsOnline(friend) ? resolveFriendLocation(friend) : '';
-    if (location && location !== 'offline') highlightKeys.push('location:' + location);
+    for (const location of liveLocationHighlightLocations(change)) {
+      highlightKeys.push('location:' + location);
+    }
   }
   liveAnimator.play({ highlightKeys });
 }

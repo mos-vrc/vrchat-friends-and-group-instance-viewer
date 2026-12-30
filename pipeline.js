@@ -170,6 +170,36 @@ export function applyPipelineFriendEvent(lists, type, content) {
   }
 }
 
+// Which location entries a friend event may highlight in the live
+// animator. The rule is meaning, not motion: an entry glows only when
+// the friend really arrived at it or moved between entries. Events
+// that leave the friend's location untouched (a friend-update for an
+// off-screen field, a friend-active re-send, a friend-location
+// re-send with the same location) return no locations, so a shared
+// entry like the Private panel no longer flashes for invisible
+// changes. 'private' gets no special case: a genuine move into or
+// out of it glows like any other move, and an unchanged stay does
+// not. The 'offline' pseudo-location never glows (the pre-existing
+// exclusion): arriving from offline highlights the destination, and
+// leaving for offline still highlights the entry left behind.
+export function liveLocationHighlightLocations({ wasOnline = false, isOnline = false, beforeLocation = '', afterLocation = '' } = {}) {
+  const highlightable = (location) => Boolean(location) && location !== 'offline';
+  if (!wasOnline && isOnline) {
+    // New arrival: no previous row at all, or an offline friend
+    // appearing online.
+    return highlightable(afterLocation) ? [afterLocation] : [];
+  }
+  if (wasOnline && beforeLocation !== afterLocation) {
+    // A real move (including leaving for offline, whose arrival side
+    // is the excluded 'offline' / '' and drops out below).
+    const locations = [];
+    if (highlightable(beforeLocation)) locations.push(beforeLocation);
+    if (highlightable(afterLocation)) locations.push(afterLocation);
+    return locations;
+  }
+  return [];
+}
+
 // Web Locks-backed lock manager: one dashboard tab owns the pipeline.
 // tryAcquire resolves to a release function, or null when another tab
 // already holds the lock. Returns null (the manager) when the browser
