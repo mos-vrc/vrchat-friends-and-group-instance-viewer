@@ -4345,6 +4345,13 @@ elements.instanceDisplay?.addEventListener('change', () => {
     : 'normal';
   applyInstanceDisplay();
   persistUiPreferences();
+  // The DOM composition depends on the format (tile wraps the cards
+  // in .instance-card-grid, the other formats emit them flat), so a
+  // switch must re-render immediately: with only the body dataset
+  // flipped, the previous format's DOM wears the new format's CSS —
+  // Simple's flat cards under the tile rules render at full list
+  // width until the next live flush happens to re-render (2.1.0.16).
+  render({ resetScroll: false });
 });
 
 elements.friendDisplay?.addEventListener('change', () => {
