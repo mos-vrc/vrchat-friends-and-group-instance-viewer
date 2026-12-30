@@ -3712,6 +3712,16 @@ function render({ resetScroll = false, hydrationMode = 'normal', priorityLocatio
     const data = getVisibleInstances();
     if (!data.length) {
       patchMarkup(elements.list, lt`<div class="empty">表示できるインスタンスはありません。</div>${credit}`);
+    } else if (state.instanceDisplay === 'minimal') {
+      // Tile layout: the instance cards live in their own grid wrapper
+      // so the Private entry sits outside the grid tracks as a
+      // full-width block row — the same structure as Simple (2.1.0.15).
+      // As a grid child its width stopped at the track area and its
+      // tiles wrapped in track-sized steps instead of one by one.
+      const cards = data.filter((entry) => entry.permission !== PERMISSIONS.PRIVATE);
+      const privates = data.filter((entry) => entry.permission === PERMISSIONS.PRIVATE);
+      const grid = cards.length ? `<div class="instance-card-grid">${cards.map(renderInstanceCard).join('')}</div>` : '';
+      patchMarkup(elements.list, `${grid}${privates.map(renderInstanceCard).join('')}${credit}`);
     } else {
       patchMarkup(elements.list, `${data.map(renderInstanceCard).join('')}${credit}`);
     }

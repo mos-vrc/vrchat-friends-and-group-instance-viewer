@@ -1557,10 +1557,14 @@ body[data-instance-display="minimal"][data-instance-size="large"] {
   --instance-minimal-avatar-size: 40px;
 }
 
-/* Card grid: only when the list holds instance cards directly.
-   Anything else in the list (Private sections/cards, the empty
-   notice, the credit line) keeps the full row. */
-body[data-instance-display="minimal"] #list:has(> .card) {
+/* Card grid: the instance cards live in their own wrapper (rendered
+   by app.js) so the Private entry can sit outside the grid as a
+   full-width block row of the list — the same structure as Simple
+   (2.1.0.15). As a grid child spanning the tracks, Private stopped
+   short of the list's full width and its tiles wrapped in
+   track-sized steps instead of one by one. Anything else in the
+   list (the empty notice, the credit line) stays a plain block row. */
+body[data-instance-display="minimal"] .instance-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(0, min(100%, var(--instance-minimal-card-width))));
   /* Rows must size to the tallest card in the row. With the default
@@ -1576,9 +1580,11 @@ body[data-instance-display="minimal"] #list:has(> .card) {
   padding-inline: 10px;
   justify-content: start;
   align-items: start;
-}
-body[data-instance-display="minimal"] #list:has(> .card) > :not(.card) {
-  grid-column: 1 / -1;
+  /* The last card row's separation from what follows (the Private
+     row, or the credit line when nobody is private): the cards
+     themselves carry no bottom margin in this layout, so the
+     wrapper takes the 10px the grid gap used to provide. */
+  margin-bottom: 10px;
 }
 
 body[data-instance-display="minimal"] .card {
@@ -1590,14 +1596,9 @@ body[data-instance-display="minimal"] .card {
   height: auto;
   margin: 0;
 }
-/* The Private card spans the full row like the section children
-   above, but unlike .card it kept the base 0 10px 10px margin, which
-   inset it 10px on both sides against the card columns (its left
-   edge sat 10px right of the first column). It takes the same
-   margin: 0 as the Minimal cards. */
-body[data-instance-display="minimal"] .private-card {
-  margin: 0;
-}
+/* The Private card is a block row of the list now (see the wrapper
+   above), so it keeps the base card margin — exactly Simple's
+   structure, whose Private card is a block row with that margin. */
 body[data-instance-display="minimal"] .card .thumb-wrap {
   width: 100%;
   height: auto;

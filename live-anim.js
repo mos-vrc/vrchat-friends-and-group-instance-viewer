@@ -26,6 +26,19 @@ const FLIP_MS = 240;
 const ENTER_MS = 220;
 const FLASH_MS = 900;
 
+// The elements whose positions FLIP tracks: a container's direct
+// children, plus the instance cards inside a tile-layout grid
+// wrapper (.instance-card-grid, 2.1.0.15) — the wrapper itself
+// carries no key; its cards are the moving parts, one level down.
+function flipChildren(root) {
+  const out = [];
+  for (const child of root.children) {
+    out.push(child);
+    if (child.classList?.contains('instance-card-grid')) out.push(...child.children);
+  }
+  return out;
+}
+
 // The card keys dom.js patchChildren uses, restricted to the card
 // kinds this animator handles (world / notification rows stay still).
 function cardKey(node) {
@@ -84,7 +97,7 @@ export function createLiveAnimator({
         if (k) keys.add(k);
       }
       const flip = new Map();
-      for (const child of root.children) {
+      for (const child of flipChildren(root)) {
         const k = cardKey(child);
         if (!k) continue;
         const rect = child.getBoundingClientRect();
@@ -129,7 +142,7 @@ export function createLiveAnimator({
     const wanted = new Set(highlightKeys.filter(Boolean));
     for (const { root, flip, keys } of snaps) {
       const handled = new Set();
-      for (const child of [...root.children]) {
+      for (const child of flipChildren(root)) {
         const k = cardKey(child);
         if (!k) continue;
         handled.add(child);
