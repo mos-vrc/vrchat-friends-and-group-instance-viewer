@@ -4,7 +4,7 @@ import {avatarPlatforms, avatarIsUnavailable} from "./avatar-catalog.js";
 import {t, lt} from "./i18n.js";
 import {formatActivityDateTime, uiText, normalizeFractionGlyphs} from "./ui-format.js";
 import {CONFIG, PERMISSIONS, TABS} from "./config.js";
-import {classifyPermission, effectiveInstanceUserCount, escapeHtml, friendIsOnline, friendStateText, instanceOwnerId, nonFriendOwnerForEntry, onlineStatusInfo, permissionBadgeClass, permissionLabel, participantsForEntry, resolveFriendLocation, regionLabel, sortParticipants, uniqueUsers} from "./domain.js";
+import {classifyPermission, effectiveInstanceUserCount, escapeHtml, friendIsOnline, friendStateText, instanceOwnerId, nonFriendOwnerForEntry, onlineStatusInfo, permissionBadgeClass, permissionLabel, participantsForEntry, pickUserIconUrl, resolveFriendLocation, regionLabel, sortParticipants, uniqueUsers} from "./domain.js";
 
 // Markup and display grouping. Reads current state; API writes stay in app.js.
 export function createViews({
@@ -35,6 +35,13 @@ export function createViews({
 }) {
   let renderedInstanceIndex = null;
 
+  // The signed-in user counts toward an instance's 参加人数 only while
+  // 「自分の居場所を表示」 is on; domain.js deduplicates them against
+  // the Instance `users` list and the reported occupancy totals.
+  function countSelfUser() {
+    return state.showSelfLocation ? state.user : null;
+  }
+
   function renderFriendSidebarLocationThumbnail(friend) {
     const status = onlineStatusInfo(friend);
     const location = resolveFriendLocation(friend);
@@ -50,7 +57,7 @@ export function createViews({
 
     let countText = '';
     if (entry && !isPrivate && !isWebsite) {
-      const userCount = effectiveInstanceUserCount(entry, friendMap());
+      const userCount = effectiveInstanceUserCount(entry, friendMap(), countSelfUser());
       const capacity = entry.world?.capacity ?? entry.capacity ?? entry.world?.hardCapacity;
       const friendCount = uniqueUsers(entry.friends).length;
       countText = `${friendCount}/${userCount}/${Number.isFinite(capacity) ? capacity : '-'}`;
@@ -101,9 +108,10 @@ export function createViews({
       ? ' friend-sidebar-location-loading'
       : '';
     const noPreviewClass = !friendIsOnline(friend) || isWebsite || isPrivate ? ' friend-sidebar-no-preview' : '';
+    const selfMarker = state.user?.id && friend.id === state.user.id ? ' data-self-user="true"' : '';
 
     return `
-    <div class="friend-item${loadingClass}${noPreviewClass}${!friendIsOnline(friend) ? ' friend-offline' : ''}" data-friend-id="${escapeHtml(friend.id)}"${locationData} tabindex="0" role="button" aria-label="${escapeHtml(name)}">
+    <div class="friend-item${loadingClass}${noPreviewClass}${!friendIsOnline(friend) ? ' friend-offline' : ''}" data-friend-id="${escapeHtml(friend.id)}"${selfMarker}${locationData} tabindex="0" role="button" aria-label="${escapeHtml(name)}">
       <div class="friend-avatar-wrap">
         ${renderFramedAvatar(friend,avatar)}
         ${renderFavoriteActionButton(friend.id)}
@@ -300,7 +308,7 @@ export function createViews({
 
     let countText = '';
     if (entry && !isPrivate && !isWebsite) {
-      const userCount = effectiveInstanceUserCount(entry, friendMap());
+      const userCount = effectiveInstanceUserCount(entry, friendMap(), countSelfUser());
       const capacity = entry.world?.capacity ?? entry.capacity ?? entry.world?.hardCapacity;
       const friendCount = uniqueUsers(entry.friends).length;
       countText = `${friendCount}/${userCount}/${Number.isFinite(capacity) ? capacity : '-'}`;
@@ -374,7 +382,7 @@ export function createViews({
     return markup.replace(/<[^>]+>/g, tag => {
       if (tag.includes('data-favorite-user-id=') || tag.includes('data-instance-retry=')) return tag;
       return tag.replace(/ title="([^"]*)"/g, (_, label) =>
-        ` data-friend-tip="${label}"${state.instanceDisplay === 'normal' ? ` title="${label}"` : ''}`);
+        ` data-friend-tip="${label}"${state.friendDisplay !== 'simple' ? ` title="${label}"` : ''}`);
     });
   }
 
@@ -408,11 +416,16 @@ export function createViews({
       const icon = isFavoriteGroup ? '★' : '●';
       const regularFriends = group.id === 'ungrouped' ? group.friends.filter(friendIsOnline) : group.friends;
       const offlineFriends = group.id === 'ungrouped' ? group.friends.filter(friend => !friendIsOnline(friend)) : [];
+      // A group with nobody to show renders no body at all (user
+      // instruction, 2026-12-30): no "no matching friends" row and no
+      // leftover grid spacing under the heading, in every friend
+      // display format. The Offline subsection below keeps its own
+      // empty message; that is a different text in a different place.
       const rows = collapsed
         ? ''
         : regularFriends.length
           ? limitedMarkup(regularFriends, group.id, renderFriendLocationItem)
-          : group.id === 'ungrouped' && offlineFriends.length ? '' : t('<div class="friend-location-section-empty">該当するフレンドはいません</div>');
+          : '';
       return lt`
       <section class="friend-location-section${collapsed ? ' is-collapsed' : ''}" data-favorite-group="${escapeHtml(group.id)}">
         <div class="friend-location-section-heading">
@@ -447,7 +460,7 @@ export function createViews({
       <span class="friend-location-section-title"><span class="friend-location-section-chevron" aria-hidden="true">${collapsed ? '▶' : '▼'}</span><span class="friend-location-section-icon" aria-hidden="true">○</span>Offline</span>
       <span class="friend-location-section-count">${friends.length}人</span>
     </button>
-    ${collapsed ? '' : `<div id="ungroupedOfflineFriends" class="friend-location-grid">${friends.length ? limitedMarkup(friends, 'ungrouped-offline', renderFriendLocationItem) : t('<div class="friend-location-section-empty">Offlineのフレンドはいません</div>')}</div>`}
+    ${collapsed ? '' : `<div id="ungroupedOfflineFriends" class="friend-location-grid">${friends.length ? limitedMarkup(friends, 'ungrouped-offline', renderFriendLocationItem) : `<div class="friend-location-section-empty">${escapeHtml(t('Offlineのフレンドはいません'))}</div>`}</div>`}
   </section>`;
   }
 
@@ -507,10 +520,7 @@ export function createViews({
     const renderUser = (user, ownerInfo=false) => {
       const name = normalizeFractionGlyphs(user.displayName || user.username || user.id);
       const src = displayImageUrl(
-        user.profilePicOverride
-          || user.currentAvatarThumbnailImageUrl
-          || user.userIcon
-          || user.iconUrl
+        pickUserIconUrl(user)
           || user.imageUrl
           || '',
       );
@@ -520,8 +530,11 @@ export function createViews({
         : '<img class="participant-avatar participant-avatar-empty avatar-fallback" src="user-placeholder.svg" alt="" decoding="async">';
       const framed=renderFramedAvatar(user,avatar);
       const entryWorldName = normalizeFractionGlyphs(entry.world?.name || entry.instanceData?.world?.name || '');
+      // Minimal shows no participant names, so the icon's hover tip
+      // carries the display name there; other formats keep the
+      // action label. Clicking opens the user detail either way.
       const avatarLink = profileUrl
-        ? lt`<button type="button" class="participant-profile-link" data-user-detail="${escapeHtml(user.id)}" data-user-name="${escapeHtml(name)}" data-user-icon="${escapeHtml(src)}" data-user-location="${escapeHtml(entryWorldName)}" title="${escapeHtml(t('ユーザー詳細'))}" aria-label="${escapeHtml(name)}">${framed}</button>`
+        ? lt`<button type="button" class="participant-profile-link" data-user-detail="${escapeHtml(user.id)}" data-user-name="${escapeHtml(name)}" data-user-icon="${escapeHtml(src)}" data-user-location="${escapeHtml(entryWorldName)}" title="${escapeHtml(state.instanceDisplay === 'minimal' ? name : t('ユーザー詳細'))}" aria-label="${escapeHtml(name)}">${framed}</button>`
         : framed;
       const isOwner = Boolean(instanceOwnerId(entry) === user.id);
       const isFriend = friendMap().has(user.id);
@@ -616,7 +629,7 @@ export function createViews({
       || entry.instanceData?.group?.name
       || entry.instanceData?.groupName
       || (entry.groupId ? t('グループ名取得中…') : ''));
-    const userCount = effectiveInstanceUserCount(entry, friendMap());
+    const userCount = effectiveInstanceUserCount(entry, friendMap(), countSelfUser());
     const capacity = entry.world?.capacity ?? entry.capacity ?? entry.world?.hardCapacity;
     const allFriends = uniqueUsers(entry.friends);
     const allFriendCount = allFriends.length;

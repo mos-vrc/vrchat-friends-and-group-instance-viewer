@@ -39,10 +39,12 @@ export function createSettings({
       friendViewSort: state.friendViewSort,
       instanceSize: state.instanceSize,
       instanceDisplay: state.instanceDisplay,
+      friendDisplay: state.friendDisplay,
       friendSort: state.friendSort,
       offlineSort: state.offlineSort,
       showIconFrames: state.showIconFrames,
       showNonFriendOwners: state.showNonFriendOwners,
+      showSelfLocation: state.showSelfLocation,
       showFloatingMemo: state.showFloatingMemo,
       showWorldView: state.showWorldView,
       showAvatarView: state.showAvatarView,
@@ -107,9 +109,18 @@ export function createSettings({
     state.instanceSize = ['small', 'medium', 'large'].includes(prefs.instanceSize)
       ? prefs.instanceSize
       : 'medium';
-    state.instanceDisplay = ['simple', 'normal'].includes(prefs.instanceDisplay)
+    state.instanceDisplay = ['minimal', 'simple', 'normal'].includes(prefs.instanceDisplay)
       ? prefs.instanceDisplay
       : 'normal';
+    // フレンド表示形式 was split out of the single 表示形式 setting:
+    // profiles saved before the split hold only the legacy
+    // instanceDisplay key, so an unsaved friendDisplay inherits that
+    // value (already validated above) instead of resetting the friend
+    // tab to the default. The legacy key itself stays as the instance
+    // tabs' key; nothing is deleted.
+    state.friendDisplay = ['minimal', 'simple', 'normal'].includes(prefs.friendDisplay)
+      ? prefs.friendDisplay
+      : state.instanceDisplay;
     state.friendSort = ['name', 'favorite_list'].includes(prefs.friendSort)
       ? prefs.friendSort
       : 'favorite_list';
@@ -153,12 +164,16 @@ export function createSettings({
     if (elements.showNotifications) elements.showNotifications.checked = state.showNotifications;
     state.showNonFriendOwners = prefs.showNonFriendOwners === true;
     if (elements.showNonFriendOwners) elements.showNonFriendOwners.checked = state.showNonFriendOwners;
+    state.showSelfLocation = prefs.showSelfLocation === true;
+    if (elements.showSelfLocation) elements.showSelfLocation.checked = state.showSelfLocation;
     applyInstanceSize();
     applyInstanceDisplay();
+    applyFriendDisplay();
     applyTheme();
     applySidebarMode();
     if (elements.friendSort) elements.friendSort.value = state.friendSort;
     if (elements.instanceDisplay) elements.instanceDisplay.value = state.instanceDisplay;
+    if (elements.friendDisplay) elements.friendDisplay.value = state.friendDisplay;
     if (elements.autoRefresh) elements.autoRefresh.value = state.liveConnection ? 'live' : String(state.autoRefreshMinutes);
     if (elements.friendFilter) {
       const requestedFilter = ['all', 'favorite', 'joinable'].includes(prefs.friendFilter)
@@ -199,18 +214,27 @@ export function createSettings({
   }
 
   function applyInstanceDisplay() {
-    const display = ['simple', 'normal'].includes(state.instanceDisplay)
+    const display = ['minimal', 'simple', 'normal'].includes(state.instanceDisplay)
       ? state.instanceDisplay
       : 'normal';
     state.instanceDisplay = display;
     document.body.dataset.instanceDisplay = display;
     if (elements.instanceDisplay) elements.instanceDisplay.value = display;
+  }
+
+  function applyFriendDisplay() {
+    const display = ['minimal', 'simple', 'normal'].includes(state.friendDisplay)
+      ? state.friendDisplay
+      : 'normal';
+    state.friendDisplay = display;
+    document.body.dataset.friendDisplay = display;
+    if (elements.friendDisplay) elements.friendDisplay.value = display;
     syncFriendLocationTips();
   }
 
   function syncFriendLocationTips() {
     elements.list?.querySelectorAll('.friend-location-item [data-friend-tip]').forEach(element => {
-      if (state.instanceDisplay === 'simple') element.removeAttribute('title');
+      if (state.friendDisplay === 'simple') element.removeAttribute('title');
       else element.setAttribute('title', element.dataset.friendTip);
     });
   }
@@ -337,6 +361,7 @@ export function createSettings({
     updateInstanceSizeButtons,
     applyInstanceSize,
     applyInstanceDisplay,
+    applyFriendDisplay,
     syncFriendLocationTips,
     updateThemeButtons,
     applyTheme,

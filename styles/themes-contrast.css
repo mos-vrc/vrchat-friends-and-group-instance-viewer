@@ -188,11 +188,10 @@ body[data-theme="light"] .instance-title-group {
 body[data-theme="light"] .instance-title-separator {
   color: #9aa1aa;
 }
-body[data-theme="light"] :is(.summary-key, .info-key, .summary-globe, .summary-people-icon) {
+body[data-theme="light"] :is(.summary-globe, .summary-people-icon) {
   color: #747d87;
 }
 body[data-theme="light"] .summary-value,
-body[data-theme="light"] .info-value,
 body[data-theme="light"] .permission-summary .summary-value {
   color: #333941;
 }
@@ -226,12 +225,6 @@ body[data-theme="light"] .login {
   border-color: #d7dce2;
   background: #ffffff;
   box-shadow: 0 8px 24px rgba(35,42,50,.08);
-}
-body[data-theme="light"] .group-mini {
-  border-bottom-color: #e4e7eb;
-}
-body[data-theme="light"] .group-mini-name {
-  color: #6f57a8;
 }
 body[data-theme="light"] .app-credit,
 body[data-theme="light"] .app-credit a,
@@ -431,11 +424,10 @@ body[data-theme="ash"] .instance-title-group {
 body[data-theme="ash"] .instance-title-separator {
   color: #8a9099;
 }
-body[data-theme="ash"] :is(.summary-key, .info-key, .summary-globe, .summary-people-icon) {
+body[data-theme="ash"] :is(.summary-globe, .summary-people-icon) {
   color: #b5bac1;
 }
 body[data-theme="ash"] .summary-value,
-body[data-theme="ash"] .info-value,
 body[data-theme="ash"] .permission-summary .summary-value {
   color: #e3e5e8;
 }
@@ -468,12 +460,6 @@ body[data-theme="ash"] .login {
   border-color: #555861;
   background: #383a40;
   box-shadow: 0 8px 22px rgba(0,0,0,.17);
-}
-body[data-theme="ash"] .group-mini {
-  border-bottom-color: #4b4d55;
-}
-body[data-theme="ash"] .group-mini-name {
-  color: #d6c6f2;
 }
 body[data-theme="ash"] .app-credit,
 body[data-theme="ash"] .app-credit a,
@@ -675,11 +661,10 @@ body[data-theme="dark"] .instance-title-group {
 body[data-theme="dark"] .instance-title-separator {
   color: #666d76;
 }
-body[data-theme="dark"] :is(.summary-key, .info-key, .summary-globe, .summary-people-icon) {
+body[data-theme="dark"] :is(.summary-globe, .summary-people-icon) {
   color: #949ba4;
 }
 body[data-theme="dark"] .summary-value,
-body[data-theme="dark"] .info-value,
 body[data-theme="dark"] .permission-summary .summary-value {
   color: #dbdee1;
 }
@@ -713,12 +698,6 @@ body[data-theme="dark"] .login {
   border-color: #34363b;
   background: #1b1c1f;
   box-shadow: 0 8px 24px rgba(0,0,0,.22);
-}
-body[data-theme="dark"] .group-mini {
-  border-bottom-color: #303238;
-}
-body[data-theme="dark"] .group-mini-name {
-  color: #c3b2e8;
 }
 body[data-theme="dark"] .app-credit,
 body[data-theme="dark"] .app-credit a,

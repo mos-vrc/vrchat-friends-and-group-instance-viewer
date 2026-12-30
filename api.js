@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { abortError, combineSignals, waitUntil, waitForVisible } from './request-policy.js';
 import { CONFIG } from './config.js';
 import { ObjectCache, ValueCache, accountCacheKey } from './storage.js';
-import { slimWorld } from './domain.js';
+import { selfUserWithPresenceLocation, slimWorld } from './domain.js';
 import { fetchUsingVrchatSession } from './session.js';
 
 export class ApiError extends Error {
@@ -724,7 +724,12 @@ export class DataRepository {
     const user = await this.api.fetchMe();
     if (!user?.id) throw new ApiError(200, 'VRChat account information did not include a user ID');
     this.setCurrentUser(user.id);
-    return user;
+    // /auth/user lacks the friend-shaped fields (top-level `location`
+    // and `platform` ride in `presence`, and the set icon is shadowed
+    // by the avatar thumbnail). Synthesize them here, at the one
+    // intake point for the signed-in user, so state.user behaves like
+    // a friend entry for location, status and icon purposes.
+    return selfUserWithPresenceLocation(user);
   }
 
   async fetchFriends() {

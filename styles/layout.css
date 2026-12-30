@@ -19,13 +19,18 @@
 .friend-location-name-line > .friend-location-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .friend-location-avatar-name,
 .friend-location-online-dot { display:none; }
-body[data-instance-display="simple"] .friend-location-avatar-wrap,
-body[data-instance-display="simple"] .friend-location-profile-link,
-body[data-instance-display="simple"] .friend-location-avatar {
+/* The person block (square avatar at --instance-avatar-size, the
+   name band over the avatar's bottom edge, the status dot at the
+   top-left, the Favorite star at the top-right) is shared verbatim
+   between Simple and Minimal: Minimal reuses Simple's structure
+   as-is and only stacks its world panel underneath. */
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-avatar-wrap,
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-profile-link,
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-avatar {
   width:var(--instance-avatar-size); height:var(--instance-avatar-size);
 }
-body[data-instance-display="simple"] .friend-location-avatar { box-sizing:border-box; border-radius:6px; }
-body[data-instance-display="simple"] .friend-location-avatar-name {
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-avatar { box-sizing:border-box; border-radius:6px; }
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-avatar-name {
   display:block; position:absolute; z-index:3; left:0; right:0; bottom:0;
   min-width:0; box-sizing:border-box; padding:3px 4px 4px;
   border-radius:0 0 6px 6px;
@@ -33,18 +38,18 @@ body[data-instance-display="simple"] .friend-location-avatar-name {
   text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.55);
   pointer-events:none;
 }
-body[data-instance-display="simple"] .friend-location-avatar-name .friend-location-name {
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-avatar-name .friend-location-name {
   display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   color:#fff; font-size:10px; font-weight:700; line-height:13px;
 }
-body[data-instance-display="simple"] .friend-location-online-dot {
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-online-dot {
   display:grid; z-index:4; top:2px; left:2px; right:auto; bottom:auto;
   width:14px; height:14px; box-sizing:border-box; border-width:1px;
   background:rgba(8,10,14,.85); border-color:rgba(8,10,14,.85);
 }
-body[data-instance-display="simple"] .friend-location-favorite { top:2px; right:2px; z-index:5; }
-body[data-instance-display="simple"] .friend-location-thumb-simple-title { font-size:10px; }
-body[data-instance-display="simple"][data-instance-size="large"] .friend-location-avatar-name .friend-location-name { font-size:11px; line-height:14px; }
+body:is([data-friend-display="simple"], [data-friend-display="minimal"]) .friend-location-favorite { top:2px; right:2px; z-index:5; }
+body[data-friend-display="simple"] .friend-location-thumb-simple-title { font-size:10px; }
+body:is([data-friend-display="simple"], [data-friend-display="minimal"])[data-instance-size="large"] .friend-location-avatar-name .friend-location-name { font-size:11px; line-height:14px; }
 
 /* Main-pane layout responds to the space left after the draggable sidebar. */
 body { min-width:0; }
@@ -75,12 +80,12 @@ body { min-width:0; }
 body[data-instance-size="small"] { --friend-location-card-max:300px; }
 body[data-instance-size="medium"] { --friend-location-card-max:330px; }
 body[data-instance-size="large"] { --friend-location-card-max:370px; }
-body[data-instance-display="normal"] .friend-location-item { width:100%; max-width:var(--friend-location-card-max); justify-self:start; padding:3px 5px; column-gap:6px; }
-body[data-instance-display="simple"] .friend-location-grid {
+body[data-friend-display="normal"] .friend-location-item { width:100%; max-width:var(--friend-location-card-max); justify-self:start; padding:3px 5px; column-gap:6px; }
+body[data-friend-display="simple"] .friend-location-grid {
   grid-template-columns:repeat(auto-fill,minmax(0,min(100%,var(--friend-location-card-min-width-simple))));
   justify-content:start;
 }
-body[data-instance-display="simple"] .friend-location-item { width:100%; max-width:var(--friend-location-card-min-width-simple); justify-self:start; }
+body[data-friend-display="simple"] .friend-location-item { width:100%; max-width:var(--friend-location-card-min-width-simple); justify-self:start; }
 
 /* Keep group headings readable without an extra heavy frame around cards. */
 body[data-theme] .friend-location-section { background:transparent; border-color:transparent; box-shadow:none; }
@@ -104,7 +109,7 @@ body[data-theme="ash"] .favorite-group-edit-button:hover {
 .friend-location-section-title { flex:1 1 auto; }
 .friend-location-section-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .friend-location-section-icon { flex:0 0 auto; }
-body[data-instance-display="simple"] .friend-location-thumb-simple-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body[data-friend-display="simple"] .friend-location-thumb-simple-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .friend-location-world-link { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .recent-world-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; height:calc(1.3em + 8px); line-height:1.3; box-sizing:border-box; padding:6px 9px 2px; }
 .recent-world-author { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; height:calc(1.3em + 7px); line-height:1.3; box-sizing:border-box; padding:0 9px 7px; }
@@ -136,12 +141,12 @@ body[data-theme] .friend-location-section-header:focus-visible { outline-offset:
   #list .card .thumb-wrap { height:auto; min-height:0; max-height:none; aspect-ratio:16/9; align-self:start; }
   #list .card .thumb { position:absolute; inset:0; width:100%; height:100%; }
   #list .card .info-panel { border-left:0; border-top:1px solid var(--line); }
-  body[data-instance-display="normal"] .friend-location-item { grid-template-columns:var(--friend-location-avatar-size) minmax(0,1fr) 60px; }
-  body[data-instance-display="normal"] .friend-location-thumb-link { width:100%; }
+  body[data-friend-display="normal"] .friend-location-item { grid-template-columns:var(--friend-location-avatar-size) minmax(0,1fr) 60px; }
+  body[data-friend-display="normal"] .friend-location-thumb-link { width:100%; }
 }
 
 /* Fixed Normal tracks prevent surplus width becoming gaps between cards. */
-body[data-instance-display="normal"] .friend-location-grid {
+body[data-friend-display="normal"] .friend-location-grid {
   grid-template-columns:repeat(auto-fill,minmax(0,min(100%,var(--friend-location-card-max))));
   justify-content:start;
 }
@@ -230,8 +235,8 @@ body[data-instance-display="normal"] #list .card .thumb {
 }
 
 /* Simple Offline cards display a readable local date/time, without extra tips. */
-body[data-instance-display="simple"] .friend-offline .friend-location-placeholder-ellipsis {display:none;}
-body[data-instance-display="simple"] .friend-offline .friend-location-thumb-simple-title.friend-location-simple-activity {
+body[data-friend-display="simple"] .friend-offline .friend-location-placeholder-ellipsis {display:none;}
+body[data-friend-display="simple"] .friend-offline .friend-location-thumb-simple-title.friend-location-simple-activity {
   display:block;white-space:normal;text-overflow:clip;line-height:14px;font-size:10px;font-weight:600;padding:3px 5px;
 }
 .friend-location-simple-activity time {display:block;font-variant-numeric:tabular-nums;}
@@ -263,7 +268,7 @@ body[data-instance-display="simple"] .friend-offline .friend-location-thumb-simp
 .instance-load-feedback button {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .friend-list,.instance-list {overflow-anchor:none;}
 
-body[data-instance-display] .friend-location-item:has(> .instance-load-feedback) {height:auto;row-gap:3px;}
+body[data-friend-display] .friend-location-item:has(> .instance-load-feedback) {height:auto;row-gap:3px;}
 
 #settingsPanel {container-type:inline-size;container-name:options;}
 @container options (max-width:280px) {
@@ -289,3 +294,20 @@ body[data-theme] .friend-sidebar-footer.is-expanded {width:140px;padding:4px;bor
 .sidebar-footer-toggle:focus-visible {outline:var(--control-focus-outline, 2px solid var(--focus-ring));outline-offset:1px;}
 .sidebar-visibility-controls .website-toggle {gap:6px;padding:4px 5px;}
 @media(pointer:coarse){.sidebar-footer-toggle {min-height:36px;}.is-expanded .sidebar-footer-toggle {height:28px;min-height:28px;width:28px;}.sidebar-visibility-controls {padding-top:26px;}}
+
+/* Minimal Friend cards: vertical, fixed-width tracks like Simple.
+   The person block itself is Simple's, shared verbatim by the
+   :is() rules at the top of this file; only the card track and the
+   stacked square world panel (views.css) are Minimal's own. */
+body[data-friend-display="minimal"] .friend-location-grid {
+  grid-template-columns:repeat(auto-fill,minmax(0,min(100%,var(--friend-location-card-min-width-minimal))));
+  justify-content:start;
+}
+body[data-friend-display="minimal"] .friend-location-item { width:100%; max-width:var(--friend-location-card-min-width-minimal); justify-self:start; }
+body[data-friend-display="minimal"] .friend-location-thumb-simple-title { font-size:10px; }
+
+/* Minimal Offline friend cards keep the Simple date/time treatment. */
+body[data-friend-display="minimal"] .friend-offline .friend-location-placeholder-ellipsis {display:none;}
+body[data-friend-display="minimal"] .friend-offline .friend-location-thumb-simple-title.friend-location-simple-activity {
+  display:block;white-space:normal;text-overflow:clip;line-height:14px;font-size:10px;font-weight:600;padding:3px 5px;
+}

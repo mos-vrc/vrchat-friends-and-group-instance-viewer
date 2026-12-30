@@ -12,7 +12,8 @@ import { renderNotificationList } from "./notification-view.js";
 import { renderCalendarMonth, renderCalendarDayList, renderCalendarEventDetail, renderCalendarPersonalEditor, wirePersonalEditorTimeSegments, personalTimeGroupValue, calendarEventDayKey, calendarEventSpan, calendarDayKey } from "./calendar-view.js";
 import { summarizeGroupInstances, diagnosticLog } from "./diagnostics.js";
 import { refreshIsBlocked } from "./refresh-policy.js";
-import { NotificationStore, replySlot, REPLY_MAX_LENGTH, bulkNotificationAction, userId as notificationUserId } from "./notifications.js";
+import { NotificationStore, replySlot, REPLY_MAX_LENGTH, bulkNotificationAction, shouldAutoCloseAfterBulkRead, userId as notificationUserId } from "./notifications.js";
+import { UPDATE_NOTICE_KEY, updateNoticeLines, shouldShowUpdateNotice, renderUpdateNotice } from "./update-notice.js";
 import { ToolbarLayout } from "./toolbar-layout.js";
 import { readFailureMessage } from "./ui-feedback.js";
 import { WorldCatalog, worldIsUnavailable } from "./world-catalog.js";
@@ -34,7 +35,7 @@ import { DataRepository, VrchatApiClient } from "./api.js";
 import { PipelineClient, applyPipelineFriendEvent, isPipelineNotificationEvent, createWebLockManager, createTrailingScheduler, pipelineEventUser } from "./pipeline.js";
 import { createLiveAnimator } from "./live-anim.js";
 import { InstanceHydrationController } from "./hydration.js";
-import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, resolveFriendLocation, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
+import { buildLocations, instanceNeedsDetails, classifyPermission, createFriendLocationMap, deriveCanJoin, escapeHtml, filterAndSortInstances, focusEntryMatches, friendFocusTarget, friendIsOnline, instanceOwnerId, mergeInstanceData, needsNonFriendOwnerProfile, nonFriendOwnerForEntry, normalizeFriends, onlineStatusInfo, permissionLabel, participantsForEntry, pickUserIconUrl, resolveFriendLocation, sidebarStatusToggleAllows, sortParticipants, safeImageUrl, sizedImageUrl } from "./domain.js";
 
 const elements = {
   status: document.getElementById('status'),
@@ -58,6 +59,7 @@ const elements = {
   offlineSort: document.getElementById('offlineSort'),
   showIconFrames: document.getElementById('showIconFrames'),
   showNonFriendOwners: document.getElementById('showNonFriendOwners'),
+  showSelfLocation: document.getElementById('showSelfLocation'),
   showFloatingMemo: document.getElementById('showFloatingMemo'),
   showWorldView: document.getElementById('showWorldView'),
   showAvatarView: document.getElementById('showAvatarView'),
@@ -70,6 +72,7 @@ const elements = {
   backToTop: document.getElementById('backToTop'),
   friendSort: document.getElementById('friendSort'),
   instanceDisplay: document.getElementById('instanceDisplay'),
+  friendDisplay: document.getElementById('friendDisplay'),
   autoRefresh: document.getElementById('autoRefresh'),
   reloadButton: document.getElementById('reloadButton'),
   recentButton: document.getElementById('recentButton'),
@@ -83,6 +86,7 @@ const elements = {
   notificationsButton: document.getElementById('notificationsButton'),
   notificationCount: document.getElementById('notificationCount'),
   notificationPanel: document.getElementById('notificationPanel'),
+  updateNotice: document.getElementById('updateNotice'),
   clearCacheButton: document.getElementById('clearCacheButton'),
   copyDiagnosticButton: document.getElementById('copyDiagnosticButton'),
   copyStatusDiagnostic: document.getElementById('copyStatusDiagnostic'),
@@ -143,10 +147,12 @@ const state = {
   friendViewSort: FRIEND_VIEW_SORTS.NAME,
   instanceSize: 'medium',
   instanceDisplay: 'normal',
+  friendDisplay: 'normal',
   friendSort: 'favorite_list',
   offlineSort: 'name',
   showIconFrames: false,
   showNonFriendOwners: false,
+  showSelfLocation: false,
   showFloatingMemo: true,
   showWorldView: true,
   showAvatarView: true,
@@ -233,6 +239,7 @@ const {
   updateInstanceSizeButtons,
   applyInstanceSize,
   applyInstanceDisplay,
+  applyFriendDisplay,
   syncFriendLocationTips,
   updateThemeButtons,
   applyTheme,
@@ -690,10 +697,10 @@ function getFriendSidebarRows() {
   const query = normalizeSearch(elements.friendSearch?.value);
 
   const filtered = state.friends.filter((friend) => {
-    if (!friendIsOnline(friend) && !elements.showOffline?.checked) return false;
-    if (!elements.showOnWebsite?.checked && onlineStatusInfo(friend).className === 'online-website') {
-      return false;
-    }
+    if (!sidebarStatusToggleAllows(friend, {
+      showOffline: elements.showOffline?.checked,
+      showOnWebsite: elements.showOnWebsite?.checked,
+    })) return false;
 
     if (filter.startsWith('favorite-group:')) {
       const groupName = filter.slice('favorite-group:'.length);
@@ -778,13 +785,7 @@ function renderFramedAvatar(user,markup){
   return framedAvatar(markup,iconFrames.assets(id));
 }
 function friendAvatarUrl(friend) {
-  return displayImageUrl(
-    friend.profilePicOverride
-      || friend.currentAvatarThumbnailImageUrl
-      || friend.userIcon
-      || friend.iconUrl
-      || '',
-  );
+  return displayImageUrl(pickUserIconUrl(friend));
 }
 
 function disconnectSidebarHydrationObserver() {
@@ -840,6 +841,26 @@ function scheduleSidebarHydrationSync() {
   queueMicrotask(() => { sidebarSyncPending = false; syncSidebarHydration(); });
 }
 
+// 「自分の居場所を表示」: the signed-in user as a sidebar row object.
+// state.user already carries the friend-shaped fields the row renderer
+// reads (name, status, platform, location, avatar URLs). The row is
+// offered only while self is online: an offline self has no 居場所 to
+// show, so the row stays away instead of pinning an Offline entry.
+function selfSidebarFriend() {
+  if (!state.showSelfLocation || !state.user?.id) return null;
+  return friendIsOnline(state.user) ? state.user : null;
+}
+
+// Sidebar rows are keyed by friend id; the pinned self row resolves
+// through the same lookups so click / preview / location refresh treat
+// it exactly like a friend row.
+function sidebarRowFriend(id) {
+  const friend = state.friendIndex.get(id);
+  if (friend) return friend;
+  const self = selfSidebarFriend();
+  return self && self.id === id ? self : undefined;
+}
+
 function renderFriendSidebar() {
   renderOfflineSearchStatus();
   if (!elements.friendList || !elements.friendCount) return;
@@ -857,7 +878,25 @@ function renderFriendSidebar() {
     lt`該当 ${visibleCount}人 / オンライン ${onlineFriendCount}人・Offline ${offlineCount}人`,
   );
   elements.friendCount.title = lt`該当人数 / 表示対象総数（オンライン ${onlineFriendCount}人・Offline ${offlineCount}人）`;
-  patchMarkup(elements.friendList, limitedMarkup(rows, 'sidebar', renderFriendSidebarItem));
+  // The self row is pinned above every group (including Favorite
+  // List 1) and is not part of the friend rows: it stays out of the
+  // counts above and out of the display-limit batching. A name search
+  // still applies, so searching for someone else never leaves a
+  // mismatched self row behind. The two status toggles (Offline /
+  // OtherPlatform) apply to the self row exactly as they do to the
+  // friend rows, so an OtherPlatform self follows the OtherPlatform
+  // toggle instead of staying pinned while its friends disappear.
+  const self = selfSidebarFriend();
+  const query = normalizeSearch(elements.friendSearch?.value);
+  const selfMarkup = self
+    && sidebarStatusToggleAllows(self, {
+      showOffline: elements.showOffline?.checked,
+      showOnWebsite: elements.showOnWebsite?.checked,
+    })
+    && (!query || matchesSearch(friendSearchText(self), query))
+    ? renderFriendSidebarItem(self)
+    : '';
+  patchMarkup(elements.friendList, selfMarkup + limitedMarkup(rows, 'sidebar', renderFriendSidebarItem));
   if (state.friendPreview.anchor?.classList.contains('friend-item')) validateFriendInstancePreview();
   elements.friendList.scrollTop = previousScroll;
   syncFavoriteMenuHighlight();
@@ -872,7 +911,7 @@ function replaceSidebarLocationCardsInDom(entry) {
 
   const scrollTop = elements.friendList.scrollTop;
   nodes.forEach((node) => {
-    const friend = state.friendIndex.get(node.dataset.friendId);
+    const friend = sidebarRowFriend(node.dataset.friendId);
     if (!friend) return;
     const template = document.createElement('template');
     template.innerHTML = renderFriendSidebarItem(friend).trim();
@@ -1767,7 +1806,7 @@ async function processNotificationBulk(){
       try{await store.bulkAct(row);}catch(error){failed++;recordNotificationFailure('bulk',error);store.failures.set(row.id,'通知を処理できませんでした。更新して状態を確認してください。');if(error.notificationUncertain||error.outcomeUnknown||[401,429].includes(error.status))break;}
     }
     if(store!==notifications)break;notificationBulk.done++;renderNotificationPanel();updateNotificationBadge();
-  }}finally{notificationBusy=false;notificationBulk=null;if(store===notifications){renderNotificationPanel();showActionToast(`${t('一括処理が終了しました。')} ${t('失敗')}: ${failed} / ${t('処理不可')}: ${skipped}`,{error:failed>0,delay:6000});void loadNotifications(true);resumeAutoRefresh();}}
+  }}finally{notificationBusy=false;notificationBulk=null;if(store===notifications){renderNotificationPanel();showActionToast(`${t('一括処理が終了しました。')} ${t('失敗')}: ${failed} / ${t('処理不可')}: ${skipped}`,{error:failed>0,delay:6000});void loadNotifications(true).then(completed=>{if(completed&&store===notifications&&!elements.notificationPanel.classList.contains('hidden')&&shouldAutoCloseAfterBulkRead({rowCount:store.rows.length,pinnedCount:notificationLocal.pins.size,loadFailed:Boolean(store.error||store.v2Error)}))setNotificationPanelOpen(false);});resumeAutoRefresh();}}
 }
 
 function renderNotificationFooter(){
@@ -1818,12 +1857,41 @@ function updateNotificationBadge(){
   button.title=button.ariaLabel=t('未処理の通知')+(notifications?.ready?` (${notifications.more?'≥':''}${n})`:'')+(notifications?.error||notifications?.v2Error?` / ${t('一部の通知を取得できていません。')}`:'')+(memo?` / ${t('メモあり')}`:'')+(saved?` / ${t('保存通知あり')}`:'');
 }
 async function loadNotifications(force=false,{retryImages=false}={}){
-  const store=notifications;if(!store||notificationBusy||state.loading)return;
+  const store=notifications;if(!store||notificationBusy||state.loading)return false;
   if(force)notificationProfileFailures.clear();
   const task=store.load(force);updateNotificationBadge();renderNotificationPanel();
-  await task;if(store!==notifications)return;if(retryImages)notificationImageSaves.retry();if(!notificationLocal.prune(store.v2.map(notificationSnapshotRow)))showActionToast(t('ピン留めを保存できませんでした。'),{error:true});if(store.error||store.v2Error)recordNotificationFailure('load',store.error||store.v2Error);updateNotificationBadge();renderNotificationPanel();updateReloadButton();
+  await task;if(store!==notifications)return false;if(retryImages)notificationImageSaves.retry();if(!notificationLocal.prune(store.v2.map(notificationSnapshotRow)))showActionToast(t('ピン留めを保存できませんでした。'),{error:true});if(store.error||store.v2Error)recordNotificationFailure('load',store.error||store.v2Error);updateNotificationBadge();renderNotificationPanel();updateReloadButton();
+  return true;
 }
 let notificationRenderLimit=100;
+let updateNoticeVersion=null;
+function renderUpdateNoticePanel(){
+  if(!updateNoticeVersion)return;
+  const lines=updateNoticeLines(updateNoticeVersion);
+  if(!lines){closeUpdateNotice();return;}
+  patchMarkup(elements.updateNotice,renderUpdateNotice({lines}));
+}
+let updateNoticeShownThisSession=false;
+function maybeShowUpdateNotice(){
+  // Post-login only, and at most one showing per page session: closing
+  // with the box unchecked re-shows at the next launch, not at the next
+  // in-session refresh.
+  if(updateNoticeShownThisSession)return;
+  const manifest=globalThis.chrome?.runtime?.getManifest?.()||{};
+  const version=manifest.version_name||manifest.version||'';
+  const lines=updateNoticeLines(version);
+  if(!shouldShowUpdateNotice({version,dismissedVersion:uiStorage.get(UPDATE_NOTICE_KEY,null),lines,loggedIn:Boolean(state.user)}))return;
+  updateNoticeShownThisSession=true;
+  updateNoticeVersion=version;
+  renderUpdateNoticePanel();
+  elements.updateNotice.classList.remove('hidden');
+}
+function closeUpdateNotice(){
+  if(!updateNoticeVersion)return;
+  if(elements.updateNotice.querySelector('[data-update-notice-dismiss]')?.checked)uiStorage.set(UPDATE_NOTICE_KEY,updateNoticeVersion);
+  updateNoticeVersion=null;
+  elements.updateNotice.classList.add('hidden');patchMarkup(elements.updateNotice,'');
+}
 function renderNotifications(){
   return renderNotificationList({store:notifications,state,notificationBusy,notificationReply,notificationSenderProfile,buildInstanceLaunchUrl,buildUserProfileUrl,displayImageUrl,friendAvatarUrl,renderLimit:notificationRenderLimit,local:notificationLocal,renderFramedAvatar,notificationGroupProfile});
 }
@@ -2378,7 +2446,8 @@ function scheduleFriendInstancePreview(item, pointerX, pointerY) {
   clearFriendPreviewTimer('open');
   clearFriendPreviewTimer('close');
 
-  const friend = state.friendIndex.get(item.dataset.friendId);
+  const friend = sidebarRowFriend(item.dataset.friendId);
+  if (!friend) { hideFriendInstancePreview({ immediate: true }); return; }
   state.friendPreview.pointerX = Number(pointerX) || 0;
   state.friendPreview.pointerY = Number(pointerY) || 0;
 
@@ -3627,18 +3696,21 @@ function render({ resetScroll = false, hydrationMode = 'normal', priorityLocatio
 }
 
 function focusFriendInstance(friend) {
-  if (!friend || !friendIsOnline(friend)) return;
-  const location = resolveFriendLocation(friend);
-  if (!location || location === 'offline') return;
-
-  const targetTab = state.favorites.has(friend.id) ? TABS.FAVORITE_PLUS : TABS.ALL;
+  // The click rules (inert rows, target tab) live in domain.js
+  // (friendFocusTarget) so the pinned self row follows exactly the
+  // same rules as a friend row; the entry lookup additionally matches
+  // self against the shared Private entry by permission
+  // (focusEntryMatches).
+  const target = friendFocusTarget(friend, state);
+  if (!target) return;
+  const { tab: targetTab, location } = target;
   state.viewMode = VIEW_MODES.INSTANCES;
   state.tab = targetTab;
   applyMainSortOptions();
   persistUiPreferences();
   updateTabButtons();
   const targetEntry = filterAndSortInstances(state.instances, state, friendMap())
-    .find((entry) => entry.location === location);
+    .find((entry) => focusEntryMatches(entry, friend, state));
 
   clearInstanceHighlight();
   if (!targetEntry) {
@@ -3935,6 +4007,7 @@ function loadDebugData() {
   state.dataFromCache = false;
   elements.login?.classList.add('hidden');
   render();
+  maybeShowUpdateNotice();
   updateLoadedAtLabel();
   setStatus(lt`DEBUG MODE: 各${Math.max(1, Math.floor(Number(CONFIG.DEBUG_FRIEND_COUNT) || 20))}人・Favorite ${CONFIG.DEBUG_FAVORITE_COUNT}人 / 3インスタンス（Public・Group・Private）`);
 }
@@ -4102,6 +4175,7 @@ async function load({ reason = 'initial', preserveToast = false } = {}) {
     state.dataFromCache = Boolean(dataRepository.usedStaleFallback);
     state.loading = false;
     render();
+    maybeShowUpdateNotice();
     if (state.viewMode === VIEW_MODES.RECENT) void loadWorldView({ force: reason !== 'initial' });
     if (state.viewMode === VIEW_MODES.AVATARS) void loadAvatarView({ force: reason !== 'initial' });
     // The calendar only fetches from its own entry points (toolbar button,
@@ -4169,7 +4243,7 @@ function onFriendListClick(event) {
   const item = event.target.closest('.friend-item');
   if (!item || !elements.friendList.contains(item)) return;
   suppressSidebarFriendPreviewUntilLeave(item.dataset.friendId);
-  focusFriendInstance(state.friendIndex.get(item.dataset.friendId));
+  focusFriendInstance(sidebarRowFriend(item.dataset.friendId));
 }
 
 function onFriendListKeydown(event) {
@@ -4178,7 +4252,7 @@ function onFriendListKeydown(event) {
   const item = event.target.closest('.friend-item');
   if (!item) return;
   event.preventDefault();
-  focusFriendInstance(state.friendIndex.get(item.dataset.friendId));
+  focusFriendInstance(sidebarRowFriend(item.dataset.friendId));
 }
 
 document.querySelectorAll('.tab').forEach((button) => {
@@ -4218,10 +4292,18 @@ document.querySelectorAll('.instance-size-button').forEach((button) => {
 });
 
 elements.instanceDisplay?.addEventListener('change', () => {
-  state.instanceDisplay = ['simple', 'normal'].includes(elements.instanceDisplay.value)
+  state.instanceDisplay = ['minimal', 'simple', 'normal'].includes(elements.instanceDisplay.value)
     ? elements.instanceDisplay.value
     : 'normal';
   applyInstanceDisplay();
+  persistUiPreferences();
+});
+
+elements.friendDisplay?.addEventListener('change', () => {
+  state.friendDisplay = ['minimal', 'simple', 'normal'].includes(elements.friendDisplay.value)
+    ? elements.friendDisplay.value
+    : 'normal';
+  applyFriendDisplay();
   persistUiPreferences();
 });
 
@@ -4333,6 +4415,11 @@ elements.showNonFriendOwners?.addEventListener('change', () => {
   persistUiPreferences(); render({resetScroll:false});
   if (state.friendPreview.location) renderFriendInstancePreview(getCurrentInstanceEntry(state.friendPreview.location));
 });
+elements.showSelfLocation?.addEventListener('change', () => {
+  state.showSelfLocation = elements.showSelfLocation.checked;
+  persistUiPreferences(); render({resetScroll:false}); renderFriendSidebar();
+  if (state.friendPreview.location) renderFriendInstancePreview(getCurrentInstanceEntry(state.friendPreview.location));
+});
 elements.showFloatingMemo?.addEventListener('change',()=>{state.showFloatingMemo=elements.showFloatingMemo.checked;persistUiPreferences();floatingMemo.sync();resumeAutoRefresh();});
 for (const [element, key] of [[elements.showWorldView, 'showWorldView'], [elements.showAvatarView, 'showAvatarView'], [elements.showCalendarView, 'showCalendarView'], [elements.showNotifications, 'showNotifications']]) {
   element?.addEventListener('change', () => { state[key] = element.checked; persistUiPreferences(); applyFeatureVisibility(); });
@@ -4350,7 +4437,7 @@ for (const root of [elements.friendList, elements.list]) {
     state.displayLimits.set(key, previous + CONFIG.DISPLAY_BATCH_SIZE);
     if (key === 'sidebar') renderFriendSidebar(); else render();
     // Keep keyboard navigation at the beginning of the newly revealed batch.
-    const items = key === 'sidebar' ? root.querySelectorAll('.friend-item')
+    const items = key === 'sidebar' ? root.querySelectorAll('.friend-item:not([data-self-user])')
       : (root.querySelector(key === 'ungrouped-offline' ? '[data-offline-section]' : `[data-favorite-group="${key}"]`)?.querySelectorAll('.friend-location-item') || []);
     const focusTarget = items[previous]?.matches('.friend-item') ? items[previous] : items[previous]?.querySelector('a, button');
     focusTarget?.focus({ preventScroll: true });
@@ -4482,6 +4569,7 @@ document.addEventListener('click', (event) => {
 elements.list?.addEventListener('click', onUserDetailTriggerClick);
 elements.friendInstancePreview?.addEventListener('click', onUserDetailTriggerClick);
 elements.userDetailPopup?.addEventListener('click', onUserDetailPopupClick);
+elements.updateNotice?.addEventListener('click', event => { if (event.target.closest('[data-update-notice-close]')) closeUpdateNotice(); });
 elements.userDetailPopup?.addEventListener('input', (event) => {
   if (!event.target.matches('[data-user-note-input]') || !userDetailState) return;
   userDetailState.noteDraft = event.target.value;
@@ -4650,7 +4738,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Keep the fixed settings dialog outside backdrop-filter containing blocks.
-document.body.append(elements.settingsPanel,elements.notificationPanel);
+document.body.append(elements.settingsPanel,elements.notificationPanel,elements.updateNotice);
 captureStaticLabels();
 new ToolbarLayout(document.querySelector('.toolbar'), { onLayout: ()=>{positionSettingsPanel();positionNotificationPanel();} });
 document.getElementById('language').addEventListener('change', event => {
@@ -4668,6 +4756,7 @@ document.getElementById('language').addEventListener('change', event => {
   if (actionToast.undo) actionToast.undo.message = relocalize(actionToast.undo.message);
   actionToast.render();
   render({ resetScroll: false });
+  renderUpdateNoticePanel();
   positionSettingsPanel();
 });
 restoreUiPreferences();
@@ -4681,4 +4770,5 @@ applyMainSortOptions();
 updateTabButtons();
 scheduleAutoRefresh();
 startUpdatedAtClock();
+maybeShowUpdateNotice();
 void load();

@@ -52,6 +52,13 @@ export function replySlot(rows,text){
   const editable=rows.filter(r=>r.slot>0&&r.canBeUpdated===true&&!(Number(r.remainingCooldownMinutes)>0)).sort((a,b)=>Number(Boolean(a.message))-Number(Boolean(b.message))||b.slot-a.slot);
   return editable.length?{slot:editable[0],update:true}:null;
 }
+// After a mark-all-read run, the panel closes itself only when the
+// refetch that follows it came back clean and empty: a failed refetch
+// proves nothing about the remaining count, and pinned notifications
+// (kept locally, outside the bulk pass) keep the panel open.
+export function shouldAutoCloseAfterBulkRead({ rowCount, pinnedCount, loadFailed }) {
+  return !loadFailed && rowCount === 0 && pinnedCount === 0;
+}
 export function bulkNotificationAction(row) {
   // Approval requests remain actionable. Informative V2 accept metadata is not a join request.
   if (row.type === 'friendRequest' || row.type === 'group.invite' || row.type === 'group.joinRequest') return null;

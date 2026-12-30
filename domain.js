@@ -74,6 +74,22 @@ export function sizedImageUrl(rawUrl, requestedSize = 256) {
   return `https://vrchat.com/api/1/image/${match[1]}/${match[2]}/${size}`;
 }
 
+// The one icon priority for every user-shaped object: the set icon
+// (profilePicOverride), then the current avatar thumbnail, then
+// userIcon, then iconUrl. Friend rows (app.js friendAvatarUrl) and
+// participant icons (views.js) both resolve through here so the two
+// call sites can never drift apart. A caller whose historical chain
+// had an extra fallback past iconUrl (participants fell back to
+// imageUrl) keeps that fallback on its own side of this call.
+export function pickUserIconUrl(user) {
+  if (!user || typeof user !== 'object') return '';
+  return user.profilePicOverride
+    || user.currentAvatarThumbnailImageUrl
+    || user.userIcon
+    || user.iconUrl
+    || '';
+}
+
 export function parseLocation(location) {
   if (!location || typeof location !== 'string') return null;
   if (location === 'private') return { worldId: 'private', instanceId: 'private' };
@@ -110,6 +126,62 @@ export function resolveFriendLocation(friend) {
   if (!friend) return '';
   if (friend.location === 'traveling') return friend.travelingToLocation || '';
   return friend.location || '';
+}
+
+// GET /api/1/auth/user does not carry the friend-shaped fields the
+// friend entries have, so the signed-in user's intake normalization
+// synthesizes them here, at the one place the /auth/user result enters
+// state.user. Friend objects never pass through here. Three gaps are
+// covered:
+// - `location`: self's whereabouts live in the nested `presence`
+//   object (`world` + `instance`, or `travelingToWorld` +
+//   `travelingToInstance` while travelling); the top-level field the
+//   location consumers read does not exist.
+// - `platform`: the current platform likewise rides in
+//   `presence.platform`; without it the status classification never
+//   reaches OtherPlatform for self (`last_platform` is a different,
+//   stale signal and stays ignored).
+// - the effective icon: /auth/user carries the user's set icon as
+//   `iconUrl`, but the shared icon priority (pickUserIconUrl:
+//   profilePicOverride, then the avatar thumbnail, then userIcon,
+//   then iconUrl) never reaches
+//   it because the avatar thumbnail shadows it. The friend-list shape
+//   carries only `iconUrl`, so friends show their set icon. When self
+//   has no profilePicOverride / userIcon, the avatar thumbnail is
+//   dropped from the normalized copy so `iconUrl` becomes the
+//   effective icon, exactly like the friend shape. The shared
+//   priority itself is not changed.
+// Existing top-level values always win; the API object is never
+// mutated.
+export function selfUserWithPresenceLocation(user) {
+  if (!user || typeof user !== 'object') return user;
+  const presence = user.presence && typeof user.presence === 'object' ? user.presence : null;
+  let result = user;
+
+  if (presence
+    && !(typeof result.platform === 'string' && result.platform)
+    && typeof presence.platform === 'string' && presence.platform) {
+    result = { ...result, platform: presence.platform };
+  }
+
+  if (!(typeof result.profilePicOverride === 'string' && result.profilePicOverride)
+    && !(typeof result.userIcon === 'string' && result.userIcon)
+    && typeof result.iconUrl === 'string' && result.iconUrl
+    && typeof result.currentAvatarThumbnailImageUrl === 'string' && result.currentAvatarThumbnailImageUrl) {
+    result = { ...result, currentAvatarThumbnailImageUrl: '' };
+  }
+
+  if (typeof result.location === 'string' && result.location) return result;
+  if (!presence) return result;
+  const travelingWorld = typeof presence.travelingToWorld === 'string' ? presence.travelingToWorld : '';
+  const travelingInstance = typeof presence.travelingToInstance === 'string' ? presence.travelingToInstance : '';
+  if (travelingWorld && travelingInstance) {
+    return { ...result, location: 'traveling', travelingToLocation: `${travelingWorld}:${travelingInstance}` };
+  }
+  const world = typeof presence.world === 'string' ? presence.world : '';
+  const instance = typeof presence.instance === 'string' ? presence.instance : '';
+  if (world && instance) return { ...result, location: `${world}:${instance}` };
+  return result;
 }
 
 export function normalizeFriends(friends) {
@@ -240,6 +312,19 @@ export function friendIsOnline(friend) {
   return onlineStatusInfo(friend).className !== ONLINE_STATUS.OFFLINE.className;
 }
 
+// The sidebar's two status toggles (Offline を表示 / OtherPlatform
+// を表示) as one predicate. The friend rows and the pinned self row
+// share it, so the signed-in user is filtered exactly like a friend:
+// an OtherPlatform self disappears with the OtherPlatform toggle off
+// and comes back with it on. The toggles arrive as the raw checkbox
+// states, so an absent checkbox (undefined) reads as off, matching
+// the sidebar's existing inline checks.
+export function sidebarStatusToggleAllows(user, { showOffline, showOnWebsite } = {}) {
+  if (!friendIsOnline(user) && !showOffline) return false;
+  if (!showOnWebsite && onlineStatusInfo(user).className === ONLINE_STATUS.WEBSITE.className) return false;
+  return true;
+}
+
 export function normalizeUser(user, friendMap = null) {
   if (!user) return null;
   if (typeof user === 'string') {
@@ -258,7 +343,68 @@ export function uniqueUsers(users) {
   });
 }
 
-export function effectiveInstanceUserCount(entry, friendMap = new Map()) {
+// Whether the signed-in user themself is present at an entry's location.
+// Self's own location comes from /auth/user and is never masked, while a
+// friend in an invite-only instance reports the literal location
+// 'private' and all such friends share the single Private entry. An
+// invite / invite-plus self location therefore matches that entry by
+// permission rather than by string equality — the same bucket the
+// friends themselves are already merged into.
+export function selfUserAtEntry(selfUser, entry) {
+  if (!selfUser?.id || !entry?.location) return false;
+  const location = resolveFriendLocation(selfUser);
+  if (!location || location === 'offline') return false;
+  if (location === entry.location) return true;
+  if (entry.location !== 'private') return false;
+  const permission = classifyPermission(location);
+  return permission === PERMISSIONS.INVITE || permission === PERMISSIONS.INVITE_PLUS;
+}
+
+// Where a sidebar-row click should focus: the target tab and the
+// location to look up there, or null when the click must do nothing.
+// These are the rules the click handler has always applied to friend
+// rows (offline or location-less rows are inert; a favorite friend
+// focuses through Favorite+, everyone else through All). Two branches
+// exist only for the signed-in user's own row, whose data arrives in
+// the /auth/user shape and who is never in the favorites set:
+// - Self active on another platform reports the offline-shaped
+//   location ('offline:offline' after the presence synthesis) where a
+//   website friend reports plain 'offline'. There is no instance to
+//   focus, so the click does nothing, exactly as it does for a
+//   website friend whose 'offline' location returns null above.
+// - Without the Favorite+ branch self would always land on All (self
+//   is not a favorite). Per the user's instruction (2026-12-30), self
+//   in a Friends+ / Private instance focuses through the Favorite+
+//   tab instead; every other state follows the friend rule unchanged.
+export function friendFocusTarget(user, state) {
+  if (!user || !friendIsOnline(user)) return null;
+  const location = resolveFriendLocation(user);
+  if (!location || location === 'offline') return null;
+  const isSelf = Boolean(state?.user?.id) && user.id === state.user.id;
+  const permission = classifyPermission(location);
+  if (isSelf && permission === PERMISSIONS.OFFLINE) return null;
+  const selfFavoritePlus = isSelf && (permission === PERMISSIONS.FRIEND_PLUS
+    || permission === PERMISSIONS.INVITE
+    || permission === PERMISSIONS.INVITE_PLUS);
+  const tab = selfFavoritePlus || state?.favorites?.has(user.id)
+    ? TABS.FAVORITE_PLUS
+    : TABS.ALL;
+  return { tab, location };
+}
+
+// Whether an instance entry is the one a row click should focus.
+// String equality covers friends (including the shared 'private'
+// entry, whose location is the masked literal friends report). Self's
+// own location is never masked, so against that shared entry equality
+// can never hold; self matches by permission instead, the same rule
+// the participant list uses (selfUserAtEntry).
+export function focusEntryMatches(entry, user, state) {
+  if (!entry || !user) return false;
+  if (entry.location === resolveFriendLocation(user)) return true;
+  return Boolean(state?.user?.id) && user.id === state.user.id && selfUserAtEntry(user, entry);
+}
+
+export function effectiveInstanceUserCount(entry, friendMap = new Map(), selfUser = null) {
   if (!entry) return 0;
 
   const reportedCounts = [
@@ -279,10 +425,17 @@ export function effectiveInstanceUserCount(entry, friendMap = new Map()) {
   // list, so they are known to be present at this exact location. An Instance
   // `users` list, when available, is also explicit presence data. The total
   // user count must never be lower than this deduplicated known-present set.
-  const knownPresentCount = uniqueUsers([
+  // The signed-in user themself joins the known-present set when they are
+  // at this location: the deduplication keeps the count exact when an
+  // Instance `users` list already names them, and the reported totals
+  // (server-side occupancy, which includes self) stay in the max() below,
+  // so self is never counted twice.
+  const knownPresent = [
     ...(entry.friends || []),
     ...apiUsers,
-  ]).length;
+  ];
+  if (selfUser && selfUserAtEntry(selfUser, entry)) knownPresent.push(selfUser);
+  const knownPresentCount = uniqueUsers(knownPresent).length;
 
   return Math.max(knownPresentCount, ...reportedCounts, 0);
 }
@@ -451,6 +604,9 @@ export function friendsCountForEntry(entry, state, friendMap = new Map()) {
 export function needsNonFriendOwnerProfile(entry, friendMap = new Map(), state = {}) {
   if (!entry || state.showNonFriendOwners === false || state.tab === TABS.FAVORITE_ONLY) return false;
   const ownerId = instanceOwnerId(entry);
+  // Self needs no profile fetch: while 「自分の居場所を表示」 is on, an
+  // owner who is the signed-in user appears in the participant list.
+  if (state.showSelfLocation && ownerId && ownerId === state.user?.id) return false;
   return Boolean(ownerId && !friendMap.has(ownerId) && !entry.ownerUser && !entry.ownerUserLoaded);
 }
 
@@ -458,6 +614,9 @@ export function nonFriendOwnerForEntry(entry, state, friendMap = new Map()) {
   if (!entry || state.showNonFriendOwners === false || state.tab === TABS.FAVORITE_ONLY) return null;
   const id = instanceOwnerId(entry);
   if (!id || friendMap.has(id)) return null;
+  // While 「自分の居場所を表示」 is on, self is never framed as a
+  // non-friend owner: they are already in the participant list.
+  if (state.showSelfLocation && id === state.user?.id) return null;
   const known = [entry.ownerUser, entry.instanceData?.owner, entry.instanceData?.creator,
     ...(Array.isArray(entry.instanceData?.users) ? entry.instanceData.users : [])]
     .find(user => user && typeof user === 'object' && user.id === id);
@@ -473,20 +632,40 @@ export function participantsForEntry(entry, state, friendMap) {
   const apiUsers = Array.isArray(entry?.instanceData?.users)
     ? entry.instanceData.users.map((user) => normalizeUser(user, friendMap))
     : [];
-  const combined = uniqueUsers([...(entry?.friends || []), ...apiUsers]);
+  // With 「自分の居場所を表示」 on, the signed-in user joins the
+  // participants of the instance they are in. uniqueUsers deduplicates
+  // against an Instance `users` list that already names them. The
+  // Favorite-tab filtering below keeps self as the one non-friend
+  // exception (2.1.0.6; see the branch comment).
+  const present = [...(entry?.friends || []), ...apiUsers];
+  if (state.showSelfLocation && state.user && selfUserAtEntry(state.user, entry)) {
+    present.push(state.user);
+  }
+  const combined = uniqueUsers(present);
   const ownerId = instanceOwnerId(entry);
   if (state.tab === TABS.FAVORITE_PLUS || state.tab === TABS.FAVORITE_ONLY) {
     const friendIds = new Set(state.friends.map((friend) => friend.id).filter(Boolean));
+    // 「自分の居場所を表示」 on: self joins the Favorite tabs too, under
+    // the same conditions as the All tab (2.1.0.6 — the 2.1.0.4
+    // friends-only decision for these tabs was superseded by the
+    // user's 2026-12-30 report). Self reaches `combined` only when the
+    // toggle is on and self is at this entry, so this exception cannot
+    // leak self into the list while the toggle is off.
+    const isSelf = (user) => Boolean(state.showSelfLocation && state.user?.id && user.id === state.user.id);
     const selectedFriends = combined
-      .filter((user) => friendIds.has(user.id))
-      .filter((user) => state.tab !== TABS.FAVORITE_ONLY || state.favorites.has(user.id));
+      .filter((user) => friendIds.has(user.id) || isSelf(user))
+      .filter((user) => state.tab !== TABS.FAVORITE_ONLY || state.favorites.has(user.id) || isSelf(user));
 
     return uniqueUsers(selectedFriends);
   }
 
   // Non-friend owners belong in a separate information frame, never in the
   // normal participant list, even when users explicitly includes the owner.
-  return combined.filter(user => user.id !== ownerId || friendMap.has(user.id));
+  // The signed-in user is the one exception while 「自分の居場所を表示」
+  // is on: self stays in the participant list even as the owner, and the
+  // owner frame below stays empty for self instead of duplicating them.
+  return combined.filter(user => user.id !== ownerId || friendMap.has(user.id)
+    || (state.showSelfLocation && user.id === state.user?.id));
 }
 
 export function sortParticipants(entry, participants, state) {

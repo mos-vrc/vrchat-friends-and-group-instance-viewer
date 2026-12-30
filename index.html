@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="index.css">
   <link rel="stylesheet" href="favorite-menu.css">
   <link rel="stylesheet" href="notification.css">
+  <link rel="stylesheet" href="update-notice.css">
   <link rel="stylesheet" href="feedback.css">
   <link rel="stylesheet" href="floating-memo.css">
   <link rel="stylesheet" href="calendar.css">
@@ -61,6 +62,7 @@
     <section id="notificationPanel" class="settings-panel notification-panel hidden" role="dialog" aria-label="通知" aria-modal="false"></section>
     <section id="calendarPopup" class="calendar-popup hidden" role="dialog" aria-label="イベント詳細" aria-modal="false"></section>
     <section id="userDetailPopup" class="user-detail-popup hidden" role="dialog" aria-label="ユーザー詳細" aria-modal="false"></section>
+    <section id="updateNotice" class="update-notice hidden" role="dialog" aria-label="更新のお知らせ" aria-modal="false"></section>
 
     <main id="mainPane" class="main-pane">
       <section class="toolbar">
@@ -107,10 +109,19 @@
               </div>
             </div>
             <div class="settings-row">
-              <label class="settings-label" for="instanceDisplay">表示形式</label>
-              <select id="instanceDisplay" class="instance-display-select" aria-label="表示形式">
-                <option value="simple">シンプル</option>
+              <label class="settings-label" for="instanceDisplay">インスタンス表示形式</label>
+              <select id="instanceDisplay" class="instance-display-select" aria-label="インスタンス表示形式">
                 <option value="normal" selected>ノーマル</option>
+                <option value="simple">シンプル</option>
+                <option value="minimal">タイル</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <label class="settings-label" for="friendDisplay">フレンド表示形式</label>
+              <select id="friendDisplay" class="instance-display-select" aria-label="フレンド表示形式">
+                <option value="normal" selected>ノーマル</option>
+                <option value="simple">シンプル</option>
+                <option value="minimal">コンパクト</option>
               </select>
             </div>
             <div class="settings-row theme-settings">
@@ -162,6 +173,10 @@
               <div class="settings-row owner-settings">
               <label class="settings-label" for="showNonFriendOwners">フレンド外のインスタンスオーナーを表示</label>
               <input id="showNonFriendOwners" class="settings-switch" type="checkbox" role="switch">
+            </div>
+              <div class="settings-row self-location-settings">
+              <label class="settings-label" for="showSelfLocation">自分の居場所を表示</label>
+              <input id="showSelfLocation" class="settings-switch" type="checkbox" role="switch">
             </div>
               <div class="settings-row"><span class="settings-label">表示する機能を選択</span></div>
               <div class="feature-visibility-grid">

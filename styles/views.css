@@ -246,18 +246,20 @@ body[data-theme="dark"] .instance-display-select:hover {
    ========================================================= */
 
 /* Match Private to the same avatar-driven compact height as other instances.
-   One row is avatar-height; additional rows expand naturally. */
-body[data-instance-display="simple"] .private-card {
+   One row is avatar-height; additional rows expand naturally. Minimal
+   shares these rules verbatim (same :is() sharing as the friend person
+   block in layout.css), so its Private card is Simple's, not a variant. */
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-card {
   height: auto;
   min-height: var(--instance-avatar-size);
   align-items: stretch;
 }
-body[data-instance-display="simple"] .private-label {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-label {
   min-height: var(--instance-avatar-size);
   padding: 0 8px;
   align-self: stretch;
 }
-body[data-instance-display="simple"] .private-users {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-users {
   min-height: var(--instance-avatar-size);
   grid-template-columns: repeat(auto-fill, var(--instance-avatar-size));
   grid-auto-rows: var(--instance-avatar-size);
@@ -266,7 +268,7 @@ body[data-instance-display="simple"] .private-users {
   align-content: start;
   overflow: visible;
 }
-body[data-instance-display="simple"] .private-user {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-user {
   position: relative;
   width: var(--instance-avatar-size);
   height: var(--instance-avatar-size);
@@ -274,13 +276,13 @@ body[data-instance-display="simple"] .private-user {
   display: block;
   overflow: hidden;
 }
-body[data-instance-display="simple"] .private-avatar-wrap {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-avatar-wrap {
   width: var(--instance-avatar-size);
   height: var(--instance-avatar-size);
   min-height: var(--instance-avatar-size);
   flex: none;
 }
-body[data-instance-display="simple"] .private-user-name {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-user-name {
   position: absolute;
   z-index: 3;
   left: 0;
@@ -305,19 +307,19 @@ body[data-instance-display="simple"] .private-user-name {
   backdrop-filter: blur(1.5px);
   pointer-events: none;
 }
-body[data-instance-display="simple"][data-instance-size="medium"] .private-user-name {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"])[data-instance-size="medium"] .private-user-name {
   min-height: 21px;
   padding: 4px 5px;
   font-size: 10px;
   line-height: 13px;
 }
-body[data-instance-display="simple"][data-instance-size="large"] .private-user-name {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"])[data-instance-size="large"] .private-user-name {
   min-height: 23px;
   padding: 4px 6px 5px;
   font-size: 11px;
   line-height: 14px;
 }
-body[data-instance-display="simple"] .private-empty {
+body:is([data-instance-display="simple"], [data-instance-display="minimal"]) .private-empty {
   min-height: var(--instance-avatar-size);
   margin: 0;
   padding: 0 10px;
@@ -431,8 +433,12 @@ body[data-instance-size="large"] {
 }
 
 /* Grid column sizing is defined by the adaptive auto-fill rules below. */
+/* The column gap takes the 4px step already used by the participant
+   grids and the friend name line (one step below the former 6px in the
+   existing spacing scale), so friend cards sit closer together in all
+   three display formats, which share this one grid rule. */
 .friend-location-grid {
-  column-gap: 6px;
+  column-gap: 4px;
   row-gap: 3px;
 }
 .friend-location-section-empty {
@@ -574,8 +580,7 @@ a.friend-location-world-link:hover { color: #d9f5ff; text-decoration: underline;
   border-radius: 5px;
 }
 .friend-location-region,
-.friend-location-count,
-.friend-location-state-text {
+.friend-location-count {
   color: var(--muted);
   font-size: 9px;
   line-height: 14px;
@@ -610,32 +615,32 @@ a.friend-location-world-link:hover { color: #d9f5ff; text-decoration: underline;
 .friend-location-thumb-simple-title { display: none; }
 
 /* Simple mode: move location details onto the thumbnail and narrow the card. */
-body[data-instance-display="simple"] .friend-location-item {
+body[data-friend-display="simple"] .friend-location-item {
   grid-template-columns: var(--instance-avatar-size) minmax(0, 1fr);
   height: calc(var(--instance-avatar-size) + 8px);
   gap: 7px;
 }
-body[data-instance-display="simple"] .friend-location-copy { display: none; }
-body[data-instance-display="simple"] .friend-location-world-line,
-body[data-instance-display="simple"] .friend-location-meta {
+body[data-friend-display="simple"] .friend-location-copy { display: none; }
+body[data-friend-display="simple"] .friend-location-world-line,
+body[data-friend-display="simple"] .friend-location-meta {
   display: none;
 }
-body[data-instance-display="simple"] .friend-location-thumb-link {
+body[data-friend-display="simple"] .friend-location-thumb-link {
   width: 100%;
   height: var(--instance-avatar-size);
 }
-body[data-instance-display="simple"] .friend-location-thumb::after {
+body[data-friend-display="simple"] .friend-location-thumb::after {
   content: '';
 }
-body[data-instance-display="simple"] .friend-location-thumb-simple-meta,
-body[data-instance-display="simple"] .friend-location-thumb-simple-title {
+body[data-friend-display="simple"] .friend-location-thumb-simple-meta,
+body[data-friend-display="simple"] .friend-location-thumb-simple-title {
   position: absolute;
   z-index: 2;
   display: flex;
   color: #fff;
   text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 4px rgba(0,0,0,.55);
 }
-body[data-instance-display="simple"] .friend-location-thumb-simple-meta {
+body[data-friend-display="simple"] .friend-location-thumb-simple-meta {
   top: 4px;
   left: 4px;
   right: 4px;
@@ -656,7 +661,7 @@ body[data-instance-display="simple"] .friend-location-thumb-simple-meta {
   text-overflow: ellipsis;
 }
 .friend-location-thumb-simple-count { flex: 0 0 auto; }
-body[data-instance-display="simple"] .friend-location-thumb-simple-title {
+body[data-friend-display="simple"] .friend-location-thumb-simple-title {
   left: 4px;
   right: 4px;
   bottom: 4px;
@@ -821,7 +826,7 @@ body[data-theme="dark"] .friend-location-item.friend-location-no-preview:hover {
   padding: 2px 6px;
   line-height: 12px;
 }
-body[data-instance-display="simple"] .friend-location-thumb-simple-status.friend-state {
+body[data-friend-display="simple"] .friend-location-thumb-simple-status.friend-state {
   height: auto;
   min-height: 0;
   max-width: 72%;
@@ -922,20 +927,20 @@ body[data-instance-size="large"] .friend-instance-preview {
    keeps the right-side thumbnail and its 3-part count fully inside the card
    at Small/Medium display sizes. */
 
-body[data-instance-display="simple"] .friend-location-thumb-simple-meta {
+body[data-friend-display="simple"] .friend-location-thumb-simple-meta {
   min-width: 0;
 }
-body[data-instance-display="simple"] .friend-location-thumb-simple-count {
+body[data-friend-display="simple"] .friend-location-thumb-simple-count {
   max-width: 58%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
 }
-body[data-instance-display="simple"][data-instance-size="small"] .friend-location-thumb-simple-status {
+body[data-friend-display="simple"][data-instance-size="small"] .friend-location-thumb-simple-status {
   max-width: 52%;
 }
-body[data-instance-display="simple"][data-instance-size="medium"] .friend-location-thumb-simple-status {
+body[data-friend-display="simple"][data-instance-size="medium"] .friend-location-thumb-simple-status {
   max-width: 56%;
 }
 
@@ -1274,7 +1279,6 @@ body[data-theme="dark"] :is(.tabs > .friend-view-tab, .world-view-tab).active {
 .reload-button:disabled { opacity: .5; cursor: wait; }
 .reload-button:hover, .cache-clear-button:hover { background: rgba(128, 148, 170, .15); }
 .reload-button:focus-visible, .cache-clear-button:focus-visible { outline:var(--control-focus-outline, 2px solid #68c9ea); outline-offset: 2px; }
-.settings-hint { font-size: 10px; opacity: .8; margin: 5px 0 10px; }
 .cache-settings-row { border-top: 1px solid rgba(128, 148, 170, .2); padding-top: 10px; }
 
 /* Private is low priority; its users are rendered only when expanded. */
@@ -1347,7 +1351,13 @@ body[data-theme="light"] .favorite-group-editor-error { color: #b42318; }
 .instance-tab-segment { max-width: 100%; height: 32px; flex-wrap: nowrap; overflow: hidden; }
 .tabs .instance-tab-segment > .instance-view-tab { flex: 0 0 auto; }
 .updated-at { flex: 0 0 auto; overflow: visible; text-overflow: clip; white-space: nowrap; }
-.settings-panel { width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 100px); overflow-y: auto; }
+/* scrollbar-gutter keeps the content width identical whether or not
+   the panel overflows vertically. Measured without it: the classic
+   scrollbar appearing shrank the content box from 324px to 309px, so
+   every right-aligned settings switch shifted ~15px sideways whenever
+   the panel started (or stopped) scrolling. With the gutter always
+   reserved, the width stays at the scrolled state's 309px. */
+.settings-panel { width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 100px); overflow-y: auto; scrollbar-gutter: stable; }
 .settings-row { flex-wrap: wrap; }
 .settings-label { white-space: normal; flex: 1 1 104px; overflow-wrap: anywhere; }
 .settings-row select { width: auto; min-width: 160px; max-width: 100%; flex: 0 1 auto; }
@@ -1389,7 +1399,14 @@ body[data-theme="light"] .favorite-group-editor-error { color: #b42318; }
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-@container options (max-width: 320px) {
+/* The threshold sits below the settings panel's stabilised content
+   width (≈309px with the reserved scrollbar gutter), so this
+   one-column rule can never trip at the panel's normal width — in an
+   engine that evaluates container queries against the true content
+   box, the old 320px threshold sat above 309px and would have stacked
+   the grid permanently. Only a genuinely narrower panel (a small
+   window binding max-width) stacks the grid now. */
+@container options (max-width: 300px) {
   .feature-visibility-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .cache-clear-button { max-width: 100%; }
@@ -1442,7 +1459,6 @@ body[data-instance-display="simple"] .card .thumb-wrap + .invite-me-button-simpl
 /* Inline monochrome footprints use the current theme's text color. */
 .recent-button { display: inline-flex; align-items: center; justify-content: center; }
 .recent-button[hidden] { display: none; }
-.recent-footprints-icon { width: 18px; height: 18px; display: block; flex: none; pointer-events: none; }
 
 /* Favorite list labels stay on a single scrollable row, without widening the page. */
 .world-tabs {display:flex;gap:5px;overflow-x:auto;max-width:100%;padding:0 0 12px;white-space:nowrap;}
@@ -1513,3 +1529,367 @@ body[data-instance-display] .participant-list.has-owner { padding:4px; }
 .non-friend-owner-info .participant { width:var(--instance-avatar-size); margin:0; }
 body[data-instance-display="simple"] .non-friend-owner-info { height:var(--instance-avatar-size); }
 .owner-badge.owner-badge-reference { background:#66717e; color:#fff; }
+
+/* =========================================================
+   Instance display mode: Minimal
+   Vertical cards: a slightly wide world image on top, then a
+   row of small round participant icons with no names. The
+   on-image furniture (type badge, people count, world name,
+   InviteMe) mirrors Simple. Private cards are untouched.
+   ========================================================= */
+
+/* Card width fits exactly five participant icons per row, computed
+   from the real parts: card border 1px x2 + info-panel padding 8px
+   x2 + 5 icons + the 4 gaps of 4px between them. A sixth icon needs
+   one more icon + gap, so it always wraps. small: 2 + 16 + 5x28 +
+   16 = 174; medium: 2 + 16 + 5x32 + 16 = 194; large: 2 + 16 + 5x40
+   + 16 = 234. */
+body[data-instance-display="minimal"][data-instance-size="small"] {
+  --instance-minimal-card-width: calc(5 * var(--instance-minimal-avatar-size) + 4 * 4px + 16px + 2px);
+  --instance-minimal-avatar-size: 28px;
+}
+body[data-instance-display="minimal"][data-instance-size="medium"] {
+  --instance-minimal-card-width: calc(5 * var(--instance-minimal-avatar-size) + 4 * 4px + 16px + 2px);
+  --instance-minimal-avatar-size: 32px;
+}
+body[data-instance-display="minimal"][data-instance-size="large"] {
+  --instance-minimal-card-width: calc(5 * var(--instance-minimal-avatar-size) + 4 * 4px + 16px + 2px);
+  --instance-minimal-avatar-size: 40px;
+}
+
+/* Card grid: only when the list holds instance cards directly.
+   Anything else in the list (Private sections/cards, the empty
+   notice, the credit line) keeps the full row. */
+body[data-instance-display="minimal"] #list:has(> .card) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(0, min(100%, var(--instance-minimal-card-width))));
+  /* Rows must size to the tallest card in the row. With the default
+     auto rows, Chrome's intrinsic sizing of a height-constrained
+     (flex: 1 + overflow: auto) grid underestimates these cards — the
+     aspect-ratio thumb contributes ~0 and the participant list is
+     content-height — so rows collapsed to ~28px and cards overlapped
+     (and stretched apart when few cards left free space). max-content
+     rows resolve against the definite column width and match the
+     cards' used height. */
+  grid-auto-rows: max-content;
+  gap: 10px;
+  padding-inline: 10px;
+  justify-content: start;
+  align-items: start;
+}
+body[data-instance-display="minimal"] #list:has(> .card) > :not(.card) {
+  grid-column: 1 / -1;
+}
+
+body[data-instance-display="minimal"] .card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+}
+/* The Private card spans the full row like the section children
+   above, but unlike .card it kept the base 0 10px 10px margin, which
+   inset it 10px on both sides against the card columns (its left
+   edge sat 10px right of the first column). It takes the same
+   margin: 0 as the Minimal cards. */
+body[data-instance-display="minimal"] .private-card {
+  margin: 0;
+}
+body[data-instance-display="minimal"] .card .thumb-wrap {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: 16 / 9;
+  align-self: stretch;
+  flex: none;
+}
+body[data-instance-display="minimal"] .card .thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: center center;
+}
+body[data-instance-display="minimal"] .info-panel {
+  min-height: 0;
+  padding: 6px 8px;
+  overflow: visible;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+body[data-instance-display="minimal"] .instance-title-line,
+body[data-instance-display="minimal"] .summary-row {
+  display: none;
+}
+body[data-instance-display="minimal"] .participant-list {
+  flex: 0 0 auto;
+  min-height: var(--instance-minimal-avatar-size);
+  overflow: visible;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-content: start;
+  padding: 0;
+}
+body[data-instance-display="minimal"] .participant-list.has-owner {
+  padding: 4px;
+}
+body[data-instance-display="minimal"] .participant {
+  position: relative;
+  width: var(--instance-minimal-avatar-size);
+  height: var(--instance-minimal-avatar-size);
+  min-height: var(--instance-minimal-avatar-size);
+  min-width: 0;
+  display: block;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+}
+body[data-instance-display="minimal"] .participant-avatar-wrap,
+body[data-instance-display="minimal"] .participant-profile-link {
+  width: var(--instance-minimal-avatar-size);
+  height: var(--instance-minimal-avatar-size);
+  min-height: var(--instance-minimal-avatar-size);
+  flex: none;
+}
+body[data-instance-display="minimal"] .participant-avatar {
+  width: var(--instance-minimal-avatar-size);
+  height: var(--instance-minimal-avatar-size);
+  border-radius: 50%;
+}
+body[data-instance-display="minimal"] .participant-name {
+  display: none;
+}
+body[data-instance-display="minimal"] .participant-empty {
+  min-height: var(--instance-minimal-avatar-size);
+  margin: 0;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+}
+body[data-instance-display="minimal"] .non-friend-owner-info {
+  width: var(--instance-minimal-avatar-size);
+  height: var(--instance-minimal-avatar-size);
+}
+body[data-instance-display="minimal"] .non-friend-owner-info .participant {
+  width: var(--instance-minimal-avatar-size);
+  height: var(--instance-minimal-avatar-size);
+}
+body[data-instance-display="minimal"] .favorite-badge-participant {
+  top: -2px;
+  right: -2px;
+  width: 13px;
+  height: 13px;
+  font-size: 9px;
+}
+body[data-instance-display="minimal"] .owner-badge {
+  top: auto;
+  bottom: -2px;
+  left: -2px;
+  min-width: 0;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 7px;
+  letter-spacing: 0;
+}
+body[data-instance-display="minimal"] .people-count-normal {
+  display: none;
+}
+body[data-instance-display="minimal"] .people-count-simple {
+  display: inline;
+}
+body[data-instance-display="minimal"] .invite-me-button-simple {
+  position: absolute;
+  z-index: 6;
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--instance-badge-height);
+  min-height: var(--instance-badge-height);
+  padding: 0 6px;
+  font-size: var(--instance-badge-font-size);
+  line-height: 1;
+}
+body[data-instance-display="minimal"] .invite-me-button-normal {
+  display: none;
+}
+body[data-instance-display="minimal"] .card .thumb-wrap .badge,
+body[data-instance-display="minimal"] .card .thumb-wrap .people-count,
+body[data-instance-display="minimal"] .card .thumb-wrap + .invite-me-button-simple {
+  font-size: 8px;
+  padding-inline: 2px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+body[data-instance-display="minimal"] .badges {
+  max-width: calc(50% - 34px);
+}
+body[data-instance-display="minimal"] .badge {
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-instance-display="minimal"] .people-count {
+  max-width: calc(50% - 34px);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+body[data-instance-display="minimal"] .overlay-title {
+  max-width: 88%;
+  padding: 3px 7px;
+  font-size: max(9px, calc(var(--instance-overlay-title-size) - 3px));
+}
+
+/* Hover preview: the preview card takes the Minimal card shape
+   instead of the Normal two-column sizing. */
+body[data-instance-display="minimal"] .friend-instance-preview {
+  width: calc(var(--instance-minimal-card-width) + 12px);
+  max-width: calc(100vw - 16px);
+}
+body[data-instance-display="minimal"] .friend-instance-preview .card {
+  width: 100%;
+  max-width: 100%;
+}
+body[data-instance-display="minimal"] .friend-instance-preview .info-panel {
+  width: auto;
+  max-width: 100%;
+}
+body[data-instance-display="minimal"] .friend-instance-preview .participant-list {
+  width: auto;
+  max-width: 100%;
+}
+
+/* Friend view (Minimal): one vertical card per friend. The person
+   block is Simple's, shared verbatim (see the :is() rules in
+   layout.css): the square avatar at --instance-avatar-size with the
+   name band over its bottom edge, the status dot at its top-left
+   and the Favorite star at its top-right. Underneath sits a square
+   world panel: the instance-type chip top-left, the people count
+   bottom-left just above the world-name band on the panel's bottom
+   edge. Friends without a world image get the same square as a
+   state panel: the state word rides the top chip, secondary text
+   (the Offline date/time, which lives in the bottom band element)
+   stays anchored to the bottom edge, and the redundant state-word
+   band is hidden for Private / OtherPlatform. No new dimensions:
+   the card width is composed only of existing parts — the avatar
+   size plus the standard friend-item padding (7px) and border (1px)
+   on both sides — so the panel lands at exactly the avatar's width
+   and, being square, at exactly its height too. The item keeps the
+   base friend-item padding and gap. */
+body[data-friend-display="minimal"] { --friend-location-card-min-width-minimal: calc(var(--instance-avatar-size) + 16px); }
+
+body[data-friend-display="minimal"] .friend-location-item {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  height: auto;
+  align-items: start;
+}
+body[data-friend-display="minimal"] .friend-location-avatar-wrap {
+  grid-row: 1;
+  grid-column: 1;
+  margin: 0;
+}
+body[data-friend-display="minimal"] .friend-location-copy { display: none; }
+body[data-friend-display="minimal"] .friend-location-thumb-link {
+  grid-row: 2;
+  grid-column: 1;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+body[data-friend-display="minimal"] .friend-location-item > .instance-load-feedback {
+  grid-row: 3;
+  grid-column: 1;
+}
+body[data-friend-display="minimal"] .friend-location-thumb-simple-meta,
+body[data-friend-display="minimal"] .friend-location-thumb-simple-title {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 4px rgba(0,0,0,.55);
+}
+body[data-friend-display="minimal"] .friend-location-thumb-simple-meta {
+  inset: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  /* The bottom padding clears the world-name band (its height plus
+     the 4px bottom offset), so the count chip lands just above it. */
+  padding: 4px 4px 26px;
+  font-size: 8px;
+  font-weight: 800;
+}
+body[data-friend-display="minimal"] .friend-location-thumb-simple-title {
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  min-width: 0;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: linear-gradient(to bottom, rgba(7, 12, 18, .48), rgba(7, 12, 18, .82));
+  font-weight: 800;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Small panels are exactly the 60px avatar size, so the meta column
+   (top offset 4 + status chip 15 + gap 4 + count chip 15.2 + the
+   name band's 26px reserve = 64.2) no longer fits: the status chip
+   was the only shrinkable flex item (the count chip already has
+   flex: 0 0 auto) and Chrome compressed it to ~9px, clipping the
+   chip at the panel's top edge, while the count chip rode down over
+   the world name. At Small the status chip gets the count chip's
+   flex value, the world name takes the 9px floor used elsewhere in
+   Minimal (band height ~19px), the inter-chip gap is folded away,
+   and the bottom reserve is recomposed for the shorter band (19px
+   band + 4px offset + 1px slack), which drops the count chip to
+   just above the band, as at the other sizes. */
+body[data-friend-display="minimal"][data-instance-size="small"] .friend-location-thumb-simple-status {
+  flex: 0 0 auto;
+}
+body[data-friend-display="minimal"][data-instance-size="small"] .friend-location-thumb-simple-title {
+  font-size: 9px;
+}
+body[data-friend-display="minimal"][data-instance-size="small"] .friend-location-thumb-simple-meta {
+  gap: 0;
+  padding-bottom: 24px;
+}
+body[data-friend-display="minimal"] .friend-location-item.friend-location-no-preview:not(.friend-offline) .friend-location-thumb-simple-title {
+  display: none;
+}
+body[data-friend-display="minimal"] .friend-location-thumb-simple-status.friend-state {
+  height: auto;
+  min-height: 0;
+  max-width: calc(100% - 8px);
+  box-sizing: border-box;
+  padding: 2px 4px;
+  border: 0;
+  color: #fff;
+  font-size: 8px;
+  line-height: 11px;
+  text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 4px rgba(0,0,0,.55);
+}
+body[data-friend-display="minimal"] .friend-location-thumb-simple-count {
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
